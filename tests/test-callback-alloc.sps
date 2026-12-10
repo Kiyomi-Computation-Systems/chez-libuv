@@ -193,6 +193,8 @@
   '((read-data 368 1) (read-eof 336 1) (read-error 944 1)
     (connection 336 1) (timer 320 1) (signal 336 1) (async 320 1)
     (prepare 320 1) (prepare-through-libuv 400 1)
+    ;; a turn the stride skips never enters Scheme: the run alone
+    (prepare-skipped-turn 16 0)
     (exit 336 1) (write-done 336 1) (shutdown 336 1) (connect 336 1)
     ;; the dispatcher guards its conversion of the answer too
     (getaddrinfo 656 2)
@@ -213,7 +215,8 @@
          (on-10.4.1 (car path))
          (guards (cadr path))
          (margin (case name
-                   ((idle-run uv-write! uv-write*! uv-write*-64 uv-shutdown!)
+                   ((idle-run prepare-skipped-turn
+                     uv-write! uv-write*! uv-write*-64 uv-shutdown!)
                     (div a-wind 2))
                    ;; a mean, which a stray stack segment can move
                    ((guarded-callback-through-libuv) (* 2 a-guard))
@@ -494,6 +497,21 @@
      (delivery-bytes turn-tally (lambda () (uv-run turn-loop 'nowait))))
 (uv-loop-teardown! turn-loop)
 (uv-loop-close! turn-loop)
+
+;; The same loop with a stride no run here reaches: the shim counts each
+;; turn and calls nothing, so a turn costs what a uv-run with nothing to do
+;; does. The tally shows that libuv ran the turns and Scheme was not entered.
+(define skip-loop (make-uv-loop))
+(define-tally skip-tally skip-tally!)
+(define skip-prepare (make-uv-prepare skip-loop))
+(uv-prepare-start! skip-prepare (lambda (p) (skip-tally!)) 1000000000)
+(row 'prepare-skipped-turn "a uv-run whose prepare handle's stride skips the turn"
+     (fewest-bytes void (lambda () (uv-run skip-loop 'nowait)) always))
+(test-equal "the skipped turns kept the loop alive and called nothing"
+  '(alive 0)
+  (list (if (uv-loop-alive? skip-loop) 'alive 'not-alive) (skip-tally)))
+(uv-loop-teardown! skip-loop)
+(uv-loop-close! skip-loop)
 
 ;; A callback whose own code captures a full continuation, as any guard of
 ;; its own does. A seam that contained raises with a one-shot continuation

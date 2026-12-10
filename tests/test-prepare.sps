@@ -5,6 +5,8 @@
 ;;;   stop.
 ;;; - A start on a started handle changes nothing, and a stop of a stopped
 ;;;   one does nothing, as libuv's own do.
+;;; - Started with a stride, it runs on every Nth turn, counted from the
+;;;   start, and the turns between call nothing.
 ;;; - A started handle keeps its loop alive, and does not keep it from
 ;;;   blocking: a loop waiting on a timer still sleeps until the timer.
 ;;; - A raise in the callback comes out of uv-run as a timer callback's
@@ -20,8 +22,10 @@
 (import (rnrs)
         (srfi :64)
         (libuv)
-        (only (libuv private handles) loop-has-pending-error? handle-ptr)
-        (only (libuv private native) live-counts dispatcher-ref)
+        (only (libuv private handles) loop-has-pending-error? handle-ptr
+              prepare-stride prepare-block-size)
+        (only (libuv private native) live-counts dispatcher-ref uv-handle-size)
+        (only (libuv private constants) uv-prepare-type sizeof-prepare-stride)
         (only (uv-evidence) describe live-count))
 
 (define runner (test-runner-simple))
@@ -103,6 +107,23 @@
         (if (uv-timer? p) 'a-timer 'not-a-timer)
         (if (eq? (uv-handle-loop p) loop) 'its-loop 'another-loop)))
 
+;; The shim writes its stride into the handle's block, after libuv's
+;; handle. A block without room for it is a heap overrun at the first
+;; start, so the layout is held here, before any start.
+(test-equal "a prepare handle's block holds libuv's handle, then the whole of the shim's stride"
+  'room-for-both
+  (guard (e (#t (list 'raised (describe e))))
+    (let* ((handle-size (uv-handle-size (uv-prepare-type)))
+           (stride-size (sizeof-prepare-stride))
+           (stride-at (- (prepare-stride p) (handle-ptr p)))
+           (block-size (prepare-block-size handle-size)))
+      (if (and (positive? stride-size)
+               (>= stride-at handle-size)
+               (>= block-size (+ stride-at stride-size)))
+          'room-for-both
+          (list 'handle handle-size 'stride-at stride-at 'stride stride-size
+                'block block-size)))))
+
 (test-equal "uv-prepare? answers for other handles and for anything else, without raising"
   '(no no no)
   (map (lambda (x) (if (uv-prepare? x) 'yes 'no)) (list keeper loop 7)))
@@ -156,6 +177,87 @@
         (turns! loop 4)
         (tally-count first-tally)
         (tally-count second-tally)))
+
+;; --- every Nth turn ---------------------------------------------------------------
+;; calls-by-turn : uv-loop tally exact-nonnegative-integer -> list
+;; Runs LOOP for N turns, and answers TALLY's count after each, or what a
+;; run raised.
+(define (calls-by-turn loop tally n)
+  (guard (e (#t (list 'raised (describe e))))
+    (let step ((i 0) (seen '()))
+      (if (= i n)
+          (reverse seen)
+          (begin (uv-run loop 'nowait)
+                 (step (+ i 1) (cons (tally-count tally) seen)))))))
+
+(define stride-tally (make-tally))
+(define q (make-uv-prepare loop))
+
+(test-equal "the first handle stops, so that only the stride handle is started"
+  'returned
+  (attempt (lambda () (uv-prepare-stop! p))))
+
+(test-equal "started with a stride of 3, six turns call the callback on the third and the sixth"
+  '(returned (0 0 1 1 1 2) the-handle)
+  (list (attempt (lambda () (uv-prepare-start! q (counting stride-tally) 3)))
+        (calls-by-turn loop stride-tally 6)
+        (if (eq? (tally-seen stride-tally) q) 'the-handle (tally-seen stride-tally))))
+
+;; One turn into the next three, a start changes nothing: neither the
+;; stride nor the count so far.
+(test-equal "a start on a started handle keeps its stride and its count"
+  '((2) returned (2 3 3 3 4))
+  (list (calls-by-turn loop stride-tally 1)
+        (attempt (lambda () (uv-prepare-start! q (counting stride-tally) 1)))
+        (calls-by-turn loop stride-tally 5)))
+
+;; Two turns into the next three, a stop and a start: the count starts
+;; again, so the next call is three turns on, not one.
+(test-equal "a start after a stop counts its turns from that start"
+  '((4 4) returned returned (4 4 5 5 5 6))
+  (list (calls-by-turn loop stride-tally 2)
+        (attempt (lambda () (uv-prepare-stop! q)))
+        (attempt (lambda () (uv-prepare-start! q (counting stride-tally) 3)))
+        (calls-by-turn loop stride-tally 6)))
+
+(test-equal "a stride of 1 calls on every turn, as a start with no stride does"
+  '(returned returned (7 8 9 10))
+  (list (attempt (lambda () (uv-prepare-stop! q)))
+        (attempt (lambda () (uv-prepare-start! q (counting stride-tally) 1)))
+        (calls-by-turn loop stride-tally 4)))
+
+;; The stride is a C unsigned int in the shim. Each refused value would
+;; reach it as another number: 0 as never, 2^32 as 0, -1 as 2^32 - 1.
+(test-equal "a stride that is not a positive C unsigned int is refused by name, and the running stride stays"
+  '((invalid uv-prepare-start! every-out-of-range)
+    (invalid uv-prepare-start! every-out-of-range)
+    (invalid uv-prepare-start! every-out-of-range)
+    (invalid uv-prepare-start! every-out-of-range)
+    (invalid uv-prepare-start! every-out-of-range)
+    (11 12))
+  (list (attempt (lambda () (uv-prepare-start! q (counting stride-tally) 0)))
+        (attempt (lambda () (uv-prepare-start! q (counting stride-tally) -1)))
+        (attempt (lambda () (uv-prepare-start! q (counting stride-tally) (expt 2 32))))
+        (attempt (lambda () (uv-prepare-start! q (counting stride-tally) 3/2)))
+        (attempt (lambda () (uv-prepare-start! q (counting stride-tally) 'three)))
+        (calls-by-turn loop stride-tally 2)))
+
+;; The largest strides start, and call nothing in the turns run here.
+(test-equal "strides of 2^31 and 2^32 - 1 start, and four turns call nothing"
+  '(returned returned (12 12 12 12) returned returned (12 12 12 12))
+  (list (attempt (lambda () (uv-prepare-stop! q)))
+        (attempt (lambda () (uv-prepare-start! q (counting stride-tally) (expt 2 31))))
+        (calls-by-turn loop stride-tally 4)
+        (attempt (lambda () (uv-prepare-stop! q)))
+        (attempt (lambda () (uv-prepare-start! q (counting stride-tally) (- (expt 2 32) 1))))
+        (calls-by-turn loop stride-tally 4)))
+
+(test-equal "the stride handle closes, and the first starts again with its second callback"
+  '(closed returned)
+  (begin (uv-close! q)
+         (let ((turned (turns! loop 2)))
+           (list (uv-handle-state q)
+                 (attempt (lambda () (uv-prepare-start! p (counting second-tally))))))))
 
 ;; --- the arguments ---------------------------------------------------------------
 

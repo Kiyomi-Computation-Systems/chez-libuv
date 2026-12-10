@@ -31,7 +31,7 @@
           ni-numerichost ni-numericserv ni-namereqd ni-dgram
 
           uv-process-type uv-named-pipe-type uv-signal-type uv-async-type
-          uv-prepare-type
+          uv-prepare-type sizeof-prepare-stride
           sizeof-uv-process-options-t
           offsetof-uv-process-options-t-exit-cb
           offsetof-uv-process-options-t-file
@@ -110,7 +110,7 @@
       UV_READABLE_PIPE UV_WRITABLE_PIPE
       SIGTERM SIGKILL SIGINT SIGHUP SIGQUIT
       SIGUSR1 SIGUSR2 SIGCONT SIGSTOP
-      UV_SIGNAL UV_ASYNC UV_PREPARE))
+      UV_SIGNAL UV_ASYNC UV_PREPARE SIZEOF_CHEZ_UV_PREPARE_STRIDE))
 
   (define unknown-errno-symbol 'UV_UNKNOWN)
 
@@ -298,6 +298,10 @@
 
   (define (uv-signal-type) (snapshot-ref 'UV_SIGNAL))
   (define (uv-prepare-type) (snapshot-ref 'UV_PREPARE))
+  ;; The shim's stride, which follows libuv's handle in a prepare handle's
+  ;; block.
+  (define (sizeof-prepare-stride)
+    (snapshot-ref 'SIZEOF_CHEZ_UV_PREPARE_STRIDE))
   (define (uv-async-type)  (snapshot-ref 'UV_ASYNC))
 
   (define (sizeof-uv-process-options-t) (snapshot-ref 'SIZEOF_UV_PROCESS_OPTIONS_T))

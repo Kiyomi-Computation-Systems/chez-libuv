@@ -2238,6 +2238,7 @@
     (uv-kill 2 uv-kill! constant)
     (uv-pipe-init 3 init-pipe constant)
     (raw-signal-start 3 uv-signal-start-native (forwards 2))
+    (raw-prepare-arm 3 uv-prepare-start-native (forwards 3))
     (raw-signal-start-oneshot 3 uv-signal-start-oneshot-native (forwards 2))
     (copy-in-unchecked! 3 fill-strings-and-arrays! size)
     (copy-in-unchecked! 4 fill-strings-and-arrays! size)
@@ -2255,6 +2256,7 @@
     (start-write! 5 uv-write*! (caller c-unsigned-int? n))
     (uv-getnameinfo-native 4 start-getnameinfo! constant)
     (uv-signal-start-native 2 uv-signal-start! (via start-signal!))
+    (uv-prepare-start-native 3 uv-prepare-start! (caller c-unsigned-int? every))
     (uv-signal-start-oneshot-native 2 uv-signal-start-oneshot! (via start-signal!))))
 
 ;; The position a key's binding and index name, with its C type: a binding's

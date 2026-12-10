@@ -1,9 +1,9 @@
 # Prepare handles
 
 A prepare handle calls your function once on every turn of the loop, just
-before the loop looks for I/O. Use it for work that belongs to each turn:
-counting turns, flushing what the turn's callbacks queued, sampling a
-gauge.
+before the loop looks for I/O, or once every so many turns. Use it for
+work that belongs to each turn, such as flushing what the turn's
+callbacks queued, or for a watchdog that looks in now and then.
 
 ```scheme
 (import (rnrs) (libuv))
@@ -63,13 +63,66 @@ callbacks, then waits for I/O and runs what arrived.
 - A start made from an I/O callback comes after that turn's prepare
   callbacks have run, so the callback first runs on the next turn.
 
+## Every Nth turn
+
+Give [`uv-prepare-start!`](reference.md#uv-prepare-start-procedure) a
+third argument, and the callback runs on every Nth turn instead of every
+turn:
+
+```scheme
+(uv-prepare-start! prepare on-prepare every)
+```
+
+| Argument     | What to pass                                                  |
+|:-------------|:--------------------------------------------------------------|
+| `prepare`    | the handle                                                    |
+| `on-prepare` | a procedure of one argument; it receives the handle           |
+| `every`      | how many turns make one call: an exact integer from 1 up to, but not including, 2^32. Leave it out for 1 |
+
+The library counts the turns in C, and your procedure is entered only on
+the turns that call it. The turns between allocate nothing and take a
+few nanoseconds at most. Use it for a callback
+that has something to do only once in a while, on a loop that turns often.
+
+The count starts at the start. With `every` at 3, the callback runs on
+the third turn after the start, the sixth, and so on. A stop and a new
+start count from zero again.
+
+```scheme
+(import (rnrs) (libuv))
+
+(define loop (make-uv-loop))
+(define prepare (make-uv-prepare loop))
+(define turn 0)
+
+(uv-prepare-start! prepare
+                   (lambda (p) (display "called on turn ") (display turn) (newline))
+                   3)
+
+(let next ()
+  (when (< turn 7)
+    (set! turn (+ turn 1))
+    (uv-run loop 'nowait)
+    (next)))
+
+(uv-loop-teardown! loop)
+```
+
+It prints:
+
+```
+called on turn 3
+called on turn 6
+```
+
 ## Start and stop
 
 Both follow libuv:
 
-- **A start on a started handle changes nothing.** The callback the
-  handle was started with stays, and the new one is dropped. To change
-  the callback, stop the handle and start it again.
+- **A start on a started handle changes nothing.** The callback and the
+  `every` the handle was started with stay, its count of turns goes on,
+  and the new arguments are dropped. To change either, stop the handle
+  and start it again.
 - **A stop of a handle that is not started does nothing.** That holds for
   one never started too.
 - A start after a stop takes the new callback.
@@ -116,8 +169,11 @@ The callback is delivered as every callback is
 ([callbacks.md](callbacks.md)): the library finds the handle, guards the
 call, and calls your procedure with the handle. On Chez 10.4.1 that
 allocates about 400 bytes a call, nearly all of it the guard that
-contains a raise, and takes a few hundred nanoseconds. A server's
-callback runs on every turn, so keep its own work small.
+contains a raise, and takes a few hundred nanoseconds.
+
+A callback started for every turn pays that on every turn of a busy
+loop. Started with an `every` above 1, it pays it only on the turns that
+call it ([Every Nth turn](#every-nth-turn)).
 
 ## A raise in the callback
 
@@ -143,6 +199,7 @@ with a reason symbol:
 | Reason                       | Cause                                          |
 |:-----------------------------|:-----------------------------------------------|
 | `on-prepare-not-a-procedure` | the callback is not a procedure                |
+| `every-out-of-range`         | `every` is not an exact integer in 1 to 2^32 − 1 |
 | `not-a-uv-prepare`           | a handle of another kind, such as a timer      |
 | `not-a-uv-handle`            | not a handle at all                            |
 

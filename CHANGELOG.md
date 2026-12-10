@@ -34,8 +34,15 @@ All notable changes to this project are documented here. This project follows
   - A prepare handle is a handle like a timer: `uv-close!`, the handle
     predicates, loop-thread affinity, the guarded callback seam and
     teardown all apply. The callback receives the handle.
+  - `(uv-prepare-start! prepare on-prepare every)` calls on each
+    `every`-th turn, counted from the start. The shim counts the turns,
+    and a turn that calls nothing never enters Scheme: it allocated 0
+    bytes, and its time was within the noise of a turn with no prepare
+    handle (under 15 ns), over a million turns. `every` is an exact
+    integer from 1 to 2^32 − 1, and 1 when left out.
   - A start on a started handle changes nothing and keeps its callback,
-    and a stop of a stopped handle does nothing, as libuv's do.
+    its `every` and its count, and a stop of a stopped handle does
+    nothing, as libuv's do.
   - A started handle keeps its loop alive, and does not keep the loop
     from sleeping. The library binds neither `uv_ref` nor `uv_unref`:
     stop the handle to let the loop end.
@@ -43,7 +50,10 @@ All notable changes to this project are documented here. This project follows
     Chez 10.4.1, nearly all of it the seam's guard, and took 230 ns on
     x86-64 Linux over a million turns. `tests/test-callback-alloc.sps`
     holds the bytes.
-  - The shim gains the constant `UV_PREPARE` and a debug counter.
+  - The shim gains the constants `UV_PREPARE` and
+    `SIZEOF_CHEZ_UV_PREPARE_STRIDE`, a debug counter, and libuv's prepare
+    callback (`chez_uv_prepare_cb`), which counts turns in the handle's
+    own block.
   - See `docs/prepare.md`.
 
 ### Changed

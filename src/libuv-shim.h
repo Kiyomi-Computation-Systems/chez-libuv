@@ -1,6 +1,6 @@
 /* Thin ABI shim for compiler-derived constants, layouts, errnos, optional
  * allocation counters, bulk byte moves, libuv's alloc callback for reads,
- * and where the calling thread's stack is. It does not wrap uv_*
+ * its prepare callback, and where the calling thread's stack is. It does not wrap uv_*
  * operations for the binding; in dev builds only, a pool hold queues work
  * for the tests. */
 #ifndef CHEZ_LIBUV_SHIM_H
@@ -12,6 +12,7 @@
 /* A struct tag introduced only in a prototype has prototype scope. */
 struct uv_handle_s;
 struct uv_buf_t;
+struct uv_prepare_s;
 
 /* UV_VERSION_HEX from the uv.h the shim is compiled against. */
 int chez_uv_shim_compiled_version(void);
@@ -45,6 +46,20 @@ void chez_uv_zero(void *dst, size_t len);
  * UV_ENOBUFS. It calls nothing, in libuv or in Scheme. */
 void chez_uv_alloc_cb(struct uv_handle_s *handle, size_t suggested_size,
                       struct uv_buf_t *buf);
+
+/* libuv's prepare callback for every prepare handle, which uv_prepare_start
+ * is given in place of a Scheme trampoline, so that a turn the handle's
+ * stride skips never enters Scheme. A prepare handle's block holds a stride
+ * after libuv's handle: how many turns make one call, the turns counted
+ * since the last, and the callback to call, which takes the handle.
+ * chez_uv_prepare_arm fills the stride at STRIDE, with the count at 0, and
+ * points the handle's data at it; EVERY is at least 1. chez_uv_prepare_cb
+ * counts a turn and calls the callback on each EVERY-th. With data NULL it
+ * calls nothing. Neither calls anything in libuv. */
+void chez_uv_prepare_arm(struct uv_prepare_s *handle, void *stride,
+                         unsigned int every,
+                         void (*call)(struct uv_prepare_s *));
+void chez_uv_prepare_cb(struct uv_prepare_s *handle);
 
 /* The calling thread's C stack: where this call's frame is, and the
  * stack's lowest address, 0 where the system gives no way to read it.

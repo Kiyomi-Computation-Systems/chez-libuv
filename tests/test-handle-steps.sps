@@ -369,7 +369,7 @@
   (case kind
     ((timer) (uv-handle-size (uv-timer-type)))
     ((signal) (uv-handle-size (uv-signal-type)))
-    ((prepare) (uv-handle-size (uv-prepare-type)))
+    ((prepare) (prepare-block-size (uv-handle-size (uv-prepare-type))))
     ((loop) (uv-loop-size))
     (else (stream-block-size (uv-handle-size (uv-tcp-type))))))
 

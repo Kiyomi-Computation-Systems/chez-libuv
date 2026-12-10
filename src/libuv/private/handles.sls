@@ -43,6 +43,7 @@
           signal-mode set-signal-mode!
           %make-uv-prepare-record uv-prepare-record?
           prepare-on-prepare set-prepare-on-prepare!
+          prepare-stride prepare-block-size
           %make-uv-async-record uv-async-record?
           async-on-wake set-async-on-wake!
           async-fence make-send-fence with-send-fence valid-pointer?
@@ -105,7 +106,8 @@
                 uv-walk-native
                 current-thread-id
                 dispatcher-names install-callback-dispatchers!)
-          (only (libuv private constants) uv-eof sizeof-uv-buf-t errno-symbol->value))
+          (only (libuv private constants) uv-eof sizeof-uv-buf-t errno-symbol->value
+                sizeof-prepare-stride))
 
   ;; A unique sentinel is required because R6RS permits (raise #f).
   (define no-pending (list 'no-pending))
@@ -406,14 +408,19 @@
      (lambda (pargs->new)
        (lambda (ptr loop) ((pargs->new ptr 'signal loop) #f #f)))))
 
-  ;; on-prepare runs on the loop thread once a turn while the handle is
-  ;; started; whether it is started remains native.
+  ;; on-prepare runs on the loop thread, on the turns the handle's stride
+  ;; does not skip, while the handle is started; whether it is started
+  ;; remains native. stride is the address of the shim's stride, in the
+  ;; block prepare-block-size allocated, alive as long as the handle is
+  ;; open.
   (define-record-type (uv-prepare-record %make-uv-prepare-record uv-prepare-record?)
     (parent uv-handle-record)
-    (fields (mutable on-prepare prepare-on-prepare set-prepare-on-prepare!))
+    (fields (mutable on-prepare prepare-on-prepare set-prepare-on-prepare!)
+            (immutable stride prepare-stride))
     (protocol
      (lambda (pargs->new)
-       (lambda (ptr loop) ((pargs->new ptr 'prepare loop) #f)))))
+       (lambda (ptr loop handle-size)
+         ((pargs->new ptr 'prepare loop) #f (+ ptr (descriptor-offset handle-size)))))))
 
   ;; on-wake runs on the loop thread when a coalesced uv_async_send lands.
   ;; fence is the handle's send fence; see with-send-fence. The caller makes
@@ -1037,6 +1044,12 @@
   ;; The bytes to allocate for a stream whose libuv handle is HANDLE-SIZE.
   (define (stream-block-size handle-size)
     (+ (descriptor-offset handle-size) (sizeof-uv-buf-t)))
+
+  ;; prepare-block-size : exact-positive-integer -> exact-positive-integer
+  ;; The bytes to allocate for a prepare handle whose libuv handle is
+  ;; HANDLE-SIZE: the handle, then the shim's stride.
+  (define (prepare-block-size handle-size)
+    (+ (descriptor-offset handle-size) (sizeof-prepare-stride)))
 
   ;; attach-stream-descriptor! : uv-stream uptr -> unspecified
   ;; Points the data of STREAM's handle, at PTR, at its descriptor, for the

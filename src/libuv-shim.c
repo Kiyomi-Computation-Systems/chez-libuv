@@ -22,6 +22,14 @@ int chez_uv_shim_compiled_version(void) {
   return UV_VERSION_HEX;
 }
 
+/* A prepare handle's stride lives in its handle block, after libuv's
+ * handle, and data points at it from the handle's first start. */
+struct chez_uv_prepare_stride {
+  unsigned int every;
+  unsigned int count;
+  uv_prepare_cb call;
+};
+
 /* Values are compiler-derived and looked up by name; table order is not ABI. */
 struct chez_uv_constant_entry {
   const char *name;
@@ -155,6 +163,8 @@ static const struct chez_uv_constant_entry chez_uv_constant_table[] = {
   { "UV_SIGNAL", UV_SIGNAL },
   { "UV_ASYNC",  UV_ASYNC },
   { "UV_PREPARE", UV_PREPARE },
+  { "SIZEOF_CHEZ_UV_PREPARE_STRIDE",
+    (long)sizeof(struct chez_uv_prepare_stride) },
 
   /* Version-gated bind flag. UV_TCP_REUSEPORT (TCP SO_REUSEPORT with load
    * balancing) is an enum constant, so it is invisible to #ifdef; it is guarded
@@ -231,6 +241,36 @@ void chez_uv_copy_out(unsigned char *dst, const void *src, size_t len) {
 
 void chez_uv_zero(void *dst, size_t len) {
   memset(dst, 0, len);
+}
+
+/* The type libuv's prepare callback must have, checked as the alloc
+ * callback's is below. */
+typedef void chez_uv_prepare_cb_fn(uv_prepare_t *handle);
+chez_uv_prepare_cb_fn chez_uv_prepare_cb;
+extern uv_prepare_cb chez_uv_prepare_cb_type_check;
+extern chez_uv_prepare_cb_fn *chez_uv_prepare_cb_type_check;
+
+void chez_uv_prepare_arm(uv_prepare_t *handle, void *stride,
+                         unsigned int every, uv_prepare_cb call) {
+  struct chez_uv_prepare_stride *s = (struct chez_uv_prepare_stride *)stride;
+  s->every = every;
+  s->count = 0;
+  s->call = call;
+  handle->data = s;
+}
+
+void chez_uv_prepare_cb(uv_prepare_t *handle) {
+  struct chez_uv_prepare_stride *s =
+      (struct chez_uv_prepare_stride *)handle->data;
+  if (s == NULL || s->call == NULL) {
+    return;
+  }
+  s->count++;
+  if (s->count < s->every) {
+    return;
+  }
+  s->count = 0;
+  s->call(handle);
 }
 
 /* The type libuv's alloc callback must have. chez_uv_alloc_cb is declared

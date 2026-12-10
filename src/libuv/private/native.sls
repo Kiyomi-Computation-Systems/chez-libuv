@@ -1023,7 +1023,8 @@
                       (uptr) void))
 
   ;; uv_prepare_cb (uv_prepare_t*) -> void: its own callback type, so its
-  ;; own slot. It fires from uv_run, once a turn, just before the poll.
+  ;; own slot. The shim's prepare callback calls it from uv_run, just
+  ;; before the poll, on the turns its handle's stride does not skip.
   (define prepare-callable
     (foreign-callable __collect_safe (lambda (handle) ((dispatcher-ref 'prepare) handle))
                       (uptr) void))
@@ -1160,12 +1161,22 @@
     (foreign-procedure "uv_prepare_init" (uptr uptr) int))
   (define raw-prepare-start
     (foreign-procedure "uv_prepare_start" (uptr uptr) int))
+  ;; The shim's own prepare callback, which libuv calls on every turn, and
+  ;; the call that fills the stride it reads.
+  (define shim-prepare-cb-entry (shim-entry "chez_uv_prepare_cb"))
+  (define raw-prepare-arm
+    (shim-procedure "chez_uv_prepare_arm" (uptr uptr unsigned-int uptr) void))
   (define uv-prepare-stop
     (foreign-procedure "uv_prepare_stop" (uptr) int))
 
-  ;; uv-prepare-start-native : uptr -> exact-integer
-  (define (uv-prepare-start-native handle-ptr)
-    (raw-prepare-start handle-ptr prepare-cb-entry))
+  ;; uv-prepare-start-native : uptr uptr exact-positive-integer
+  ;;                           -> exact-integer
+  ;; Fills the stride at STRIDE-PTR, in the handle's own block, so that the
+  ;; Scheme trampoline is called on each EVERY-th turn, and starts the
+  ;; handle on the shim's callback. EVERY is a positive C unsigned int.
+  (define (uv-prepare-start-native handle-ptr stride-ptr every)
+    (raw-prepare-arm handle-ptr stride-ptr every prepare-cb-entry)
+    (raw-prepare-start handle-ptr shim-prepare-cb-entry))
 
   ;; uv_is_active: nonzero for a handle that is started. A start asks it,
   ;; since libuv's start of a started prepare handle changes nothing.

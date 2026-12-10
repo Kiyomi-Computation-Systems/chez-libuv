@@ -125,3 +125,87 @@ then failed on it.
   10 the verb runs whole: no trap check lies between the entry check and
   the step. Rule 8 holds the step to `owned-handle-ptr` from the source.
 - **Windows**: no row runs there.
+
+## The stride (added the same day)
+
+The http-server session answered that 400 B on every turn is too much: a
+GET costs about 5,150 B in its allocation gate, a request spans at least
+one turn, and the watchdog almost never has anything to say. A C-side
+count read on demand would not do either, since the failure is a loop
+spinning with no callback running at all, and the owner chose the turn
+counter over a timer so that an idle server stays asleep. It asked for a
+callback on every Nth turn, counted in C, and the owner said to build it.
+
+### Design
+
+- `(uv-prepare-start! prepare on-prepare every)`; `every` is optional
+  and 1 when left out, a positive C `unsigned int`, refused otherwise
+  with `'every-out-of-range`.
+- libuv is always given the shim's `chez_uv_prepare_cb`, never the Scheme
+  trampoline. It reads a stride (`every`, `count`, `call`) through the
+  handle's `data`, counts the turn, and calls the Scheme trampoline on
+  each `every`-th. With `every` at 1 that is every turn.
+- The stride lives in the handle's own block, after libuv's handle at
+  the 16-byte boundary a stream's descriptor uses, so the shim has no
+  static and no thread-local state, and the block's free is the handle's.
+  `chez_uv_prepare_arm` fills it, zeroes the count and writes `data`
+  itself, so `uv-handle-set-data` keeps its one writer in `src/`.
+- A start on a started handle does not arm: the stride and the count so
+  far stay. A start after a stop arms, so the count starts again.
+
+### Cost
+
+`.plans/prepare-cost-probe.sps`, a million turns, three runs, as
+differences from the run with no prepare handle:
+
+| | ns/turn | B/turn |
+|---|---|---|
+| one call, on every turn | 254, 233, 243 | 449, 400, 449 |
+| a skipped turn (a stride never reached) | 14, −5, 3 | 0, −49, 0 |
+| a turn at a stride of 1024 | 12, −1, 0 | 0.4, −48, 0.4 |
+
+The negative figures are the baseline run taking a 64 KiB stack segment
+the other did not: 48.8 B a turn over a million turns. At a stride of
+1024 the callback ran 976 times in 1,000,000 turns.
+`tests/test-callback-alloc.sps` meters one skipped turn's `uv-run` at
+16 B, what a `uv-run` with nothing to do allocates, and holds it to 56.
+
+### Red first
+
+The stride rows ran against the handle as first built and each failed by
+name with `incorrect number of arguments 3 to uv-prepare-start!`. Rule
+14 then failed with `unworded ((raw-prepare-arm 3
+uv-prepare-start-native))` until its table worded the stride.
+
+### Mutants
+
+Baseline in the copy: test-prepare 39 (40 with the layout row),
+test-callback-alloc 38, test-source-rules 84.
+
+| Mutant | Fails by name |
+|---|---|
+| the shim calls when `count <= every` | "started with a stride of 3…" (`0 0 0 1 1 1`), and the every-turn rows (3 calls in 7 turns) |
+| the shim never zeroes the count after a call | "started with a stride of 3…" (`0 0 1 2 3 4`) |
+| arming keeps the count | "a start after a stop counts its turns from that start" |
+| the start passes a stride of 1 whatever it is given | "started with a stride of 3…" (`1 2 3 4 5 6`) |
+| a start with no stride passes 2 | "started, seven turns call the callback seven times…" (3) |
+| the stride check allows 0 | "a stride that is not a positive C unsigned int is refused…" |
+| no stride check | the same row; rule 14 (`not-checked-before-the-call every c-unsigned-int?`) |
+| a start on a started handle arms again | "a start on a started handle keeps its stride and its count" |
+| libuv given the Scheme trampoline | the stride rows; test-callback-alloc: "a uv-run whose prepare handle's stride skips the turn" (400 B), "the skipped turns… called nothing" (64) |
+| the block allocated without the stride | "a prepare handle's block holds libuv's handle, then the whole of the shim's stride" (`block 128` for a stride at 128 of 16 B) |
+
+The undersized block first aborted the suite (glibc, at a free) with no
+row named. The layout row was added for it, ahead of any start, and then
+failed on it before the abort.
+
+### Uncovered
+
+- **The shim's NULL tests** on `data` and on the callback: a start arms
+  before libuv is given the callback, so neither is ever NULL when it
+  runs.
+- **A stride check that stops at a C `int`** was not run as a mutant; the
+  row "strides of 2^31 and 2^32 - 1 start…" is what would hold it.
+- **A count that wraps.** `count` is below `every` whenever a turn
+  begins, so it cannot pass 2^32 − 1; no row runs that many turns.
+

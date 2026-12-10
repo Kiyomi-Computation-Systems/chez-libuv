@@ -429,12 +429,13 @@ Makes a prepare handle on the loop. It is idle until you start it.
 
 ### `uv-prepare-start!` (procedure)
 
-`(uv-prepare-start! prepare on-prepare) -> unspecified`
+`(uv-prepare-start! prepare on-prepare) -> unspecified`\
+`(uv-prepare-start! prepare on-prepare every) -> unspecified`
 
-Starts the handle: `on-prepare` is called with the handle once on every turn of the loop, just before the loop waits for I/O, until you stop or close the handle. A start on a started handle changes nothing and keeps the callback it was started with. A started handle keeps the loop alive.
+Starts the handle: `on-prepare` is called with the handle once on every turn of the loop, just before the loop waits for I/O, until you stop or close the handle. With `every`, an exact integer from 1 to 2^32 − 1, it is called on each `every`-th turn counted from the start, and the turns between do not enter Scheme. A start on a started handle changes nothing: it keeps the callback, the `every` and the count it has. A started handle keeps the loop alive.
 
 **Available from:** `(libuv)`, `(libuv prepare)`\
-**Raises:** `&uv-invalid-argument` with reason `'not-a-uv-prepare`, `'not-a-uv-handle` or `'on-prepare-not-a-procedure`, `&uv-handle-closed`, `&uv-wrong-thread`, `&uv-errno-error`\
+**Raises:** `&uv-invalid-argument` with reason `'not-a-uv-prepare`, `'not-a-uv-handle`, `'on-prepare-not-a-procedure` or `'every-out-of-range`, `&uv-handle-closed`, `&uv-wrong-thread`, `&uv-errno-error`\
 **Details:** [Prepare handles](prepare.md)
 
 ### `uv-prepare-stop!` (procedure)
