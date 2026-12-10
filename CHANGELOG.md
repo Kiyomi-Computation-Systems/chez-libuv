@@ -3,7 +3,21 @@
 All notable changes to this project are documented here. This project follows
 [Semantic Versioning](https://semver.org).
 
-## Unreleased
+## 0.12.0 — 2026-12-10
+
+This release adds two things a server needs to notice a listener that has
+stopped accepting while its loop spins: `uv-fileno`, the OS descriptor
+behind a handle, and prepare handles, a callback tied to the loop's turns.
+Both are new exports, so this is a minor release. No existing export
+changed. The shim gains constants the library reads at load, so a shim
+built from 0.11.0's sources is refused with `&uv-constant-unavailable`:
+run `make build` after upgrading a checkout, and `akku install` rebuilds
+an Akku install's. The package also stops shipping the repository's own
+records.
+
+What the existing calls allocate is unchanged from 0.11.0: the release
+meter's thirteen figures are the same in both, to the byte, on Chez
+10.4.1 and x86-64 Linux.
 
 ### Added
 
@@ -77,6 +91,9 @@ All notable changes to this project are documented here. This project follows
     tree with the left-out paths.
   - The Guix development container's manifest lists `tar`, which
     `make check-archive` runs.
+
+- **The README and the docs index link to chez-http-server**, an HTTP
+  server built on this library.
 
 ### Fixed
 
