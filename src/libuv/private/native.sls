@@ -25,6 +25,7 @@
           alloc-zeroed zero-out! free! copy-in! try-copy-in! copy-out
           alloc-block free-block! copy-in-unchecked!
           c-int-size c-int-ref c-int-set! try-c-int-set! c-uptr-ref read-net-u16
+          c-descriptor-ref
           c-uptr-size c-uptr-set! c-u32-set! try-c-u32-set!
 
           ;; uv_buf_t
@@ -41,7 +42,7 @@
           uv-timer-init uv-timer-start-native uv-timer-stop uv-timer-again
           uv-timer-set-repeat uv-timer-get-repeat
           uv-close-native uv-is-closing
-          uv-send-buffer-size-native uv-recv-buffer-size-native
+          uv-send-buffer-size-native uv-recv-buffer-size-native uv-fileno-native
 
           ;; TCP and streams
           uv-tcp-init uv-tcp-bind uv-tcp-getsockname uv-tcp-getpeername-native
@@ -390,6 +391,11 @@
   (define uv-recv-buffer-size-native
     (foreign-procedure "uv_recv_buffer_size" (uptr uptr) int))
 
+  ;; uv_fileno writes a uv_os_fd_t through its out-parameter, which
+  ;; c-descriptor-ref reads.
+  (define uv-fileno-native
+    (foreign-procedure "uv_fileno" (uptr uptr) int))
+
   (define uv-tcp-init
     (foreign-procedure "uv_tcp_init" (uptr uptr) int))
   (define uv-tcp-bind
@@ -657,6 +663,20 @@
     (unless (and (integer? addr) (exact? addr) (positive? addr))
       (raise (make-uv-invalid-argument 'uv-c-uptr-ref 'null-or-invalid-source)))
     (foreign-ref 'uptr addr 0))
+
+  ;; c-descriptor-ref : object object
+  ;;                    -> (or exact-integer 'null-or-invalid-source
+  ;;                           'descriptor-width-unsupported)
+  ;; The uv_os_fd_t of SIZE bytes at ADDR, read as what C declares at that
+  ;; width: an int on Unix, signed, and on 64-bit Windows a HANDLE, as wide
+  ;; as a pointer and read unsigned. Total, for an interrupt-free step,
+  ;; where nothing may raise: no address, or a width that is neither, is
+  ;; answered.
+  (define (c-descriptor-ref addr size)
+    (cond ((not (and (c-uptr? addr) (positive? addr))) 'null-or-invalid-source)
+          ((eqv? size (foreign-sizeof 'int)) (foreign-ref 'int addr 0))
+          ((eqv? size (foreign-sizeof 'uptr)) (foreign-ref 'uptr addr 0))
+          (else 'descriptor-width-unsupported)))
 
   (define (c-int-set! addr value)
     (unless (and (integer? addr) (exact? addr) (positive? addr))

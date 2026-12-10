@@ -13,6 +13,7 @@
           uv-handle-loop uv-close!
           uv-send-buffer-size uv-send-buffer-size!
           uv-recv-buffer-size uv-recv-buffer-size!
+          uv-fileno
 
           ;; timers
           make-uv-timer

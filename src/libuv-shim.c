@@ -58,6 +58,7 @@ static const struct chez_uv_constant_entry chez_uv_constant_table[] = {
   { "SIZEOF_SOCKADDR_STORAGE", (long)sizeof(struct sockaddr_storage) },
   { "SIZEOF_ADDRINFO",         (long)sizeof(struct addrinfo) },
   { "SIZEOF_SOCKADDR_IN6",     (long)sizeof(struct sockaddr_in6) },
+  { "SIZEOF_UV_OS_FD_T",       (long)sizeof(uv_os_fd_t) },
 
   { "OFFSETOF_UV_BUF_T_BASE", (long)offsetof(uv_buf_t, base) },
   /* Where uv_read_start keeps the alloc callback: tests/test-tcp.sps reads it

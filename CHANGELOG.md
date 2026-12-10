@@ -5,6 +5,28 @@ All notable changes to this project are documented here. This project follows
 
 ## Unreleased
 
+### Added
+
+- **`uv-fileno` returns the OS descriptor behind a handle**, binding
+  libuv's `uv_fileno`. It is exported from `(libuv)` and `(libuv handle)`.
+  A program can now ask the kernel about a socket libuv owns, such as
+  whether a listener still accepts (`SO_ACCEPTCONN`), from its own foreign
+  call.
+  - It answers an exact nonnegative integer: the file descriptor on Unix,
+    and on Windows the `HANDLE` (a socket's `SOCKET`). The shim reports
+    the width the C compiler gave `uv_os_fd_t`, and the cell libuv writes
+    is read at that width.
+  - It takes any handle, and libuv answers for the kind: `&uv-errno-error`
+    with errno `'EBADF` for a handle with no descriptor yet (a TCP handle
+    before its bind or connect), and `'EINVAL` for a kind that never has
+    one (a timer).
+  - A closing or closed handle raises `&uv-handle-closed`, and another
+    thread's loop `&uv-wrong-thread`, as for every handle verb. The check
+    and the call are one interrupt-free step.
+  - The shim gains the constant `SIZEOF_UV_OS_FD_T`, so a shim built from
+    older sources is refused at load with `&uv-constant-unavailable`.
+    Rebuild it with the library.
+
 ### Changed
 
 - **A release's package leaves out the repository's own records.**

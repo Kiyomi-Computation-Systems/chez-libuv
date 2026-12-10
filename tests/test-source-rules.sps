@@ -1969,6 +1969,7 @@
     (uv-update-time! . record) (uv-loop-close! . record) (uv-loop-teardown! . record)
     (uv-send-buffer-size . record) (uv-send-buffer-size! . record)
     (uv-recv-buffer-size . record) (uv-recv-buffer-size! . record)
+    (uv-fileno . record)
     (make-uv-timer . record) (uv-timer-start! . record) (uv-timer-stop! . record)
     (uv-timer-again! . record) (uv-timer-repeat . record) (uv-timer-set-repeat! . record)
     (make-uv-tcp . record) (uv-tcp-bind! . record) (uv-tcp-getsockname-port . record)

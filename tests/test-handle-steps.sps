@@ -2,8 +2,9 @@
 ;;; SRFI-64 suite for the handle verbs an engine splits or drops:
 ;;; - the scratch verbs, which borrow a block for the call: uv-tcp-bind!,
 ;;;   uv-tcp-getsockname-port, uv-tcp-sockname-address, uv-tcp-peer-address,
-;;;   and the four buffer-size verbs (uv-send-buffer-size,
-;;;   uv-send-buffer-size!, uv-recv-buffer-size, uv-recv-buffer-size!);
+;;;   the four buffer-size verbs (uv-send-buffer-size,
+;;;   uv-send-buffer-size!, uv-recv-buffer-size, uv-recv-buffer-size!) and
+;;;   uv-fileno;
 ;;; - the other TCP verbs: uv-listen!, uv-tcp-nodelay!, uv-tcp-keepalive!;
 ;;; - the timer verbs: uv-timer-start!, uv-timer-stop!, uv-timer-again!,
 ;;;   uv-timer-repeat, uv-timer-set-repeat!;
@@ -105,7 +106,7 @@
 (define scratch-verbs
   '(uv-tcp-bind! uv-tcp-getsockname-port uv-tcp-sockname-address
     uv-tcp-peer-address uv-send-buffer-size uv-send-buffer-size!
-    uv-recv-buffer-size uv-recv-buffer-size!))
+    uv-recv-buffer-size uv-recv-buffer-size! uv-fileno))
 
 (define tcp-verbs
   '(uv-listen! uv-tcp-nodelay! uv-tcp-keepalive! uv-tcp-keepalive!/off))
@@ -164,6 +165,7 @@
         ((eq? verb 'uv-send-buffer-size!) (uv-send-buffer-size! h 65536))
         ((eq? verb 'uv-recv-buffer-size) (uv-recv-buffer-size h))
         ((eq? verb 'uv-recv-buffer-size!) (uv-recv-buffer-size! h 65536))
+        ((eq? verb 'uv-fileno) (uv-fileno h))
         ((eq? verb 'uv-listen!) (uv-listen! h 16 the-callback))
         ((eq? verb 'uv-tcp-nodelay!) (uv-tcp-nodelay! h #t))
         ((eq? verb 'uv-tcp-keepalive!) (uv-tcp-keepalive! h #t 60))
@@ -737,6 +739,10 @@
         (refused-run 'tcp #f (lambda (tcp) (uv-send-buffer-size! tcp 65536)))
         (refused-run 'tcp #f uv-recv-buffer-size)
         (refused-run 'tcp #f (lambda (tcp) (uv-recv-buffer-size! tcp 65536)))))
+
+(test-equal "the descriptor query of a client with no socket is refused by libuv, its cell freed"
+  '(refused EBADF)
+  (refused-run 'tcp #f uv-fileno))
 
 ;; A listen libuv refuses: a client bound to the server's port, which the
 ;; bind takes and libuv holds back as an error for the listen to answer.

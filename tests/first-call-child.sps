@@ -86,6 +86,7 @@
         (shape uv-send-buffer-size! 'x 4096)
         (shape uv-recv-buffer-size 'x)
         (shape uv-recv-buffer-size! 'x 4096)
+        (shape uv-fileno 'x)
         (shape uv-timer-start! 'x cb 1 0)
         (shape uv-timer-stop! 'x)
         (shape uv-timer-again! 'x)

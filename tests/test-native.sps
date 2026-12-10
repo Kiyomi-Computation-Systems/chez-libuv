@@ -291,7 +291,8 @@
         (cons 'SIZEOF_UV_GETADDRINFO_T sizeof-uv-getaddrinfo-t)
         (cons 'SIZEOF_UV_GETNAMEINFO_T sizeof-uv-getnameinfo-t)
         (cons 'SIZEOF_ADDRINFO      sizeof-addrinfo)
-        (cons 'SIZEOF_SOCKADDR_IN6  sizeof-sockaddr-in6)))
+        (cons 'SIZEOF_SOCKADDR_IN6  sizeof-sockaddr-in6)
+        (cons 'SIZEOF_UV_OS_FD_T    sizeof-uv-os-fd-t)))
 
 (for-each
  (lambda (entry)
@@ -1514,6 +1515,46 @@
                (free! cell)))
            'no-raise))
        '(2147483648 -2147483649)))
+
+;; c-descriptor-ref reads uv_fileno's cell at the width the shim compiled
+;; uv_os_fd_t to. Each width's cell holds a value only that width's read
+;; answers: all ones is -1 as an int and the largest address as a pointer,
+;; and an int read of the second cell would see only one of its halves.
+(test-equal "uv_os_fd_t is as wide as an int or as a pointer"
+  'a-width-it-reads
+  (if (memv (sizeof-uv-os-fd-t) (list (foreign-sizeof 'int) (foreign-sizeof 'uptr)))
+      'a-width-it-reads
+      (list 'width (sizeof-uv-os-fd-t))))
+
+(test-equal "c-descriptor-ref reads an int's width signed, and a pointer's width whole and unsigned"
+  (list -1 7 (- (expt 256 (foreign-sizeof 'uptr)) 1) (+ (expt 256 (foreign-sizeof 'int)) 7))
+  (let ((cell (alloc-zeroed (foreign-sizeof 'uptr))))
+    (define (read-after! type value size)
+      (zero-out! cell (foreign-sizeof 'uptr))
+      (foreign-set! type cell 0 value)
+      (c-descriptor-ref cell size))
+    (let ((answers
+           (list (read-after! 'int -1 (foreign-sizeof 'int))
+                 (read-after! 'int 7 (foreign-sizeof 'int))
+                 (read-after! 'uptr (- (expt 256 (foreign-sizeof 'uptr)) 1)
+                              (foreign-sizeof 'uptr))
+                 (read-after! 'uptr (+ (expt 256 (foreign-sizeof 'int)) 7)
+                              (foreign-sizeof 'uptr)))))
+      (free! cell)
+      answers)))
+
+(test-equal "c-descriptor-ref answers, without raising or reading, for no address and for a width it has no type for"
+  '(null-or-invalid-source null-or-invalid-source descriptor-width-unsupported
+    descriptor-width-unsupported)
+  (let* ((cell (alloc-zeroed (foreign-sizeof 'uptr)))
+         (answers
+          (guard (e (#t (list 'raised (describe e))))
+            (list (c-descriptor-ref 0 (foreign-sizeof 'int))
+                  (c-descriptor-ref 'cell (foreign-sizeof 'int))
+                  (c-descriptor-ref cell 1)
+                  (c-descriptor-ref cell 'wide)))))
+    (free! cell)
+    answers))
 
 (test-equal "c-int-ref rejects a null source, naming who"
   'uv-c-int-ref

@@ -148,6 +148,7 @@
     uv-update-time!
     uv-tcp-bind! uv-tcp-getsockname-port uv-tcp-sockname-address uv-tcp-peer-address
     uv-send-buffer-size uv-send-buffer-size! uv-recv-buffer-size uv-recv-buffer-size!
+    uv-fileno
     uv-listen! uv-tcp-nodelay! uv-tcp-keepalive! uv-tcp-keepalive!/off
     uv-timer-start! uv-timer-stop! uv-timer-again! uv-timer-repeat uv-timer-set-repeat!
     uv-signal-start! uv-signal-start-oneshot! uv-signal-stop!
@@ -281,6 +282,7 @@
         ((eq? verb 'uv-send-buffer-size!) (uv-send-buffer-size! t 65536))
         ((eq? verb 'uv-recv-buffer-size) (uv-recv-buffer-size t))
         ((eq? verb 'uv-recv-buffer-size!) (uv-recv-buffer-size! t 65536))
+        ((eq? verb 'uv-fileno) (uv-fileno t))
         ((eq? verb 'uv-listen!) (uv-listen! t 16 nop))
         ((eq? verb 'uv-tcp-nodelay!) (uv-tcp-nodelay! t #t))
         ((eq? verb 'uv-tcp-keepalive!) (uv-tcp-keepalive! t #t 60))

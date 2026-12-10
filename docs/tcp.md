@@ -372,6 +372,62 @@ ENOTCONN
 A handle with no socket yet has no peer (`EBADF`), and nor does a bound
 one with no connection (`ENOTCONN`).
 
+## The OS descriptor
+
+[`uv-fileno`](reference.md#uv-fileno-procedure) returns the descriptor the
+operating system knows a handle by: a file descriptor on Unix, and on
+Windows the socket's `SOCKET` as an integer. Use it to ask the kernel what
+libuv has no verb for, such as a socket option, from your own foreign
+call.
+
+- A TCP handle has a descriptor once it is bound or connected. Before
+  that, libuv has made no socket and the call raises `&uv-errno-error`
+  with errno `'EBADF`.
+- A handle that is closing or closed raises `&uv-handle-closed`.
+- The verb takes any handle. A kind with no descriptor, a timer for one,
+  raises `&uv-errno-error` with errno `'EINVAL`.
+
+The descriptor still belongs to libuv. Read from it what you need, and
+leave the rest alone:
+
+- Do not close it. The handle's close does that.
+- Do not keep it past the handle's close. The system gives the number to
+  the next file or socket it opens.
+- Do not read, write or accept on it yourself while libuv is watching it.
+
+```scheme
+(import (rnrs) (libuv))
+
+(define loop (make-uv-loop))
+(define server (make-uv-tcp loop))
+(define timer (make-uv-timer loop))
+
+(define (errno-of thunk)
+  (guard (e ((uv-errno-error? e) (uv-errno-error-errno e)))
+    (thunk)
+    'no-raise))
+
+(display (errno-of (lambda () (uv-fileno server)))) (newline)
+(uv-tcp-bind! server "127.0.0.1" 0)
+(uv-listen! server 16 (lambda (err) #f))
+(let ((fd (uv-fileno server)))
+  (display (and (integer? fd) (exact? fd) (>= fd 0))) (newline))
+(display (errno-of (lambda () (uv-fileno timer)))) (newline)
+(uv-close! server)
+(display (guard (e ((uv-handle-closed? e) 'closed)) (uv-fileno server)))
+(newline)
+(uv-loop-teardown! loop)
+```
+
+It prints:
+
+```
+EBADF
+#t
+EINVAL
+closed
+```
+
 ## Closing
 
 [`uv-close!`](reference.md#uv-close-procedure) starts the close. The
@@ -506,8 +562,8 @@ thread, or drop the engine for good. The verbs are built for that:
   frees it.
 
 `uv-tcp-connect!`, `uv-tcp-bind!`, `uv-listen!`, the address queries,
-`uv-tcp-nodelay!`, `uv-tcp-keepalive!` and the buffer-size verbs make the
-same promises.
+`uv-tcp-nodelay!`, `uv-tcp-keepalive!`, the buffer-size verbs and
+`uv-fileno` make the same promises.
 
 `make-uv-tcp` and `uv-accept!` make the same promises when resumed, but
 not when dropped. Each makes its handle in one step, and an engine

@@ -333,6 +333,16 @@ Asks the kernel for a receive buffer of `size` bytes, a positive integer below 2
 **Raises:** `&uv-handle-closed`, `&uv-invalid-argument` with reason `'not-a-socket-handle` or `'buffer-size-out-of-range`, `&uv-wrong-thread`, `&uv-errno-error`\
 **Details:** [Flow control](flow-control.md)
 
+### `uv-fileno` (procedure)
+
+`(uv-fileno handle) -> exact-nonnegative-integer`
+
+Returns the OS descriptor behind a handle: its file descriptor on Unix, and on Windows its `HANDLE` (a socket's `SOCKET`) as an integer. It takes any handle, and libuv answers for the kind. The descriptor is still libuv's: do not close it, and do not use it once the handle has closed.
+
+**Available from:** `(libuv)`, `(libuv handle)`\
+**Raises:** `&uv-handle-closed` for a closing or closed handle, `&uv-invalid-argument` with reason `'not-a-uv-handle`, `&uv-wrong-thread`, `&uv-errno-error` with errno `'EBADF` for a handle that has no descriptor yet (a TCP handle before its bind or connect, a pipe never opened) or `'EINVAL` for a kind that never has one (a timer, a signal, an async or a process handle)\
+**Details:** [TCP and streams](tcp.md#the-os-descriptor)
+
 ## Timers
 
 ### `make-uv-timer` (procedure)

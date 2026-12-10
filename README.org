@@ -55,7 +55,7 @@ to layers built on top of it.
 |-------------------+------------------------------------------------------------------|
 | ~(libuv)~         | Everything below, the condition types and the version queries    |
 | ~(libuv loop)~    | Loops: run, stop, the cached clock, close and teardown           |
-| ~(libuv handle)~  | What every handle shares, and TCP and pipe socket buffer sizes   |
+| ~(libuv handle)~  | What every handle shares, socket buffer sizes, the OS descriptor |
 | ~(libuv timer)~   | One-shot and repeating timers                                    |
 | ~(libuv tcp)~     | Bind, listen, accept, connect, nodelay, keepalive, addresses     |
 | ~(libuv stream)~  | Reads with backpressure, scalar and vectored writes, shutdown    |
