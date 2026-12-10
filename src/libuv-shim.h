@@ -121,6 +121,10 @@ void chez_uv_count_async_new(void);
 void chez_uv_count_async_free(void);
 long chez_uv_live_async(void);
 
+void chez_uv_count_prepare_new(void);
+void chez_uv_count_prepare_free(void);
+long chez_uv_live_prepare(void);
+
 /* Counted by chez_uv_alloc and chez_uv_free themselves, not by a pair of
  * count entries. */
 long chez_uv_live_block(void);

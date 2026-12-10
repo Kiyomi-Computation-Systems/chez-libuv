@@ -374,6 +374,7 @@
   '(uv-getaddrinfo! uv-getnameinfo! uv-tcp-connect! connect-loopback!
     uv-listen! uv-read-start! uv-write! uv-write*! uv-shutdown! uv-close!
     uv-timer-start! uv-signal-start! uv-signal-start-oneshot! make-uv-async
+    uv-prepare-start!
     uv-spawn!))
 
 ;; A guard clause that calls one of these raises again.

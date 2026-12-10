@@ -2,6 +2,7 @@
 ;;; Shared handle state and explicit asynchronous close ownership.
 (library (libuv handle)
   (export uv-handle? uv-timer? uv-tcp? uv-pipe? uv-process? uv-signal? uv-async?
+          uv-prepare?
           uv-handle-open? uv-handle-closing? uv-handle-state
           uv-handle-loop
           uv-send-buffer-size uv-send-buffer-size!
@@ -45,6 +46,7 @@
   ;; uv-process? : object -> boolean
   ;; uv-signal? : object -> boolean
   ;; uv-async? : object -> boolean
+  ;; uv-prepare? : object -> boolean
   (define (uv-tcp? handle)
     (and (uv-handle? handle) (eq? (handle-kind handle) 'tcp)))
 
@@ -59,6 +61,9 @@
 
   (define (uv-async? handle)
     (and (uv-handle? handle) (eq? (handle-kind handle) 'async)))
+
+  (define (uv-prepare? handle)
+    (and (uv-handle? handle) (eq? (handle-kind handle) 'prepare)))
 
   ;; require-socket-handle : object symbol -> uv-handle
   ;; Buffer-size operations support TCP and pipes on Unix, but only TCP on

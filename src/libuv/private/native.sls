@@ -83,6 +83,10 @@
           ;; async
           uv-async-init-native uv-async-send
 
+          ;; prepare
+          uv-prepare-init uv-prepare-start-native uv-prepare-stop
+          uv-is-active-native
+
           ;; debug counters
           live-counts
           count-loop-new!        count-loop-free!
@@ -97,7 +101,8 @@
           count-process-new!      count-process-free!
           count-spawn-options-new! count-spawn-options-free!
           count-signal-new!      count-signal-free!
-          count-async-new!       count-async-free!)
+          count-async-new!       count-async-free!
+          count-prepare-new!     count-prepare-free!)
   (import (rnrs)
           ;; Ahead of (chezscheme): make-mutex and with-mutex exist only in a
           ;; threaded Chez (tests/test-require-threaded.sps).
@@ -333,6 +338,12 @@
   (define count-async-free!
     (shim-procedure "chez_uv_count_async_free" () void))
   (define live-async (shim-procedure "chez_uv_live_async" () long))
+
+  (define count-prepare-new!
+    (shim-procedure "chez_uv_count_prepare_new" () void))
+  (define count-prepare-free!
+    (shim-procedure "chez_uv_count_prepare_free" () void))
+  (define live-prepare (shim-procedure "chez_uv_live_prepare" () long))
 
   (define uv-version (foreign-procedure "uv_version" () int))
 
@@ -879,6 +890,7 @@
           (cons 'spawn-options (live-spawn-options))
           (cons 'signal        (live-signal))
           (cons 'async         (live-async))
+          (cons 'prepare       (live-prepare))
           (cons 'block         (live-block))))
 
   ;; One process-global slot and locked trampoline per callback type that
@@ -886,7 +898,7 @@
   ;; it (alloc-cb-entry).
   (define dispatcher-names
     '(read connection write-done close timer shutdown connect
-      getaddrinfo getnameinfo exit walk signal async))
+      getaddrinfo getnameinfo exit walk signal async prepare))
 
   (define dispatchers (make-eq-hashtable))
   (define dispatchers-installed #f)
@@ -1010,6 +1022,12 @@
     (foreign-callable __collect_safe (lambda (handle) ((dispatcher-ref 'async) handle))
                       (uptr) void))
 
+  ;; uv_prepare_cb (uv_prepare_t*) -> void: its own callback type, so its
+  ;; own slot. It fires from uv_run, once a turn, just before the poll.
+  (define prepare-callable
+    (foreign-callable __collect_safe (lambda (handle) ((dispatcher-ref 'prepare) handle))
+                      (uptr) void))
+
   (define raw-walk
     (foreign-procedure "uv_walk" (uptr uptr uptr) void))
 
@@ -1024,7 +1042,7 @@
                     shutdown-callable connect-callable
                     getaddrinfo-callable getnameinfo-callable
                     exit-callable walk-callable signal-callable
-                    async-callable)))
+                    async-callable prepare-callable)))
 
   ;; Entry-point addresses leave only through this library's wrappers,
   ;; except the shim's alloc-cb-entry, which tests/test-tcp.sps calls as
@@ -1044,6 +1062,7 @@
   (define walk-cb-entry (foreign-callable-entry-point walk-callable))
   (define signal-cb-entry (foreign-callable-entry-point signal-callable))
   (define async-cb-entry  (foreign-callable-entry-point async-callable))
+  (define prepare-cb-entry (foreign-callable-entry-point prepare-callable))
 
   ;; uv-timer-start-native : uptr exact-nonnegative-integer
   ;;                         exact-nonnegative-integer -> exact-integer
@@ -1136,6 +1155,22 @@
     (foreign-procedure "uv_async_init" (uptr uptr uptr) int))
   (define uv-async-send
     (foreign-procedure "uv_async_send" (uptr) int))
+
+  (define uv-prepare-init
+    (foreign-procedure "uv_prepare_init" (uptr uptr) int))
+  (define raw-prepare-start
+    (foreign-procedure "uv_prepare_start" (uptr uptr) int))
+  (define uv-prepare-stop
+    (foreign-procedure "uv_prepare_stop" (uptr) int))
+
+  ;; uv-prepare-start-native : uptr -> exact-integer
+  (define (uv-prepare-start-native handle-ptr)
+    (raw-prepare-start handle-ptr prepare-cb-entry))
+
+  ;; uv_is_active: nonzero for a handle that is started. A start asks it,
+  ;; since libuv's start of a started prepare handle changes nothing.
+  (define uv-is-active-native
+    (foreign-procedure "uv_is_active" (uptr) int))
 
   ;; uv-async-init-native : uptr uptr -> exact-integer
   (define (uv-async-init-native loop-ptr handle-ptr)

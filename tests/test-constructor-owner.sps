@@ -36,6 +36,7 @@
         (libuv tcp)
         (libuv pipe)
         (libuv signal)
+        (libuv prepare)
         (libuv async)
         (only (libuv process) uv-spawn!)
         (only (libuv dns) uv-getaddrinfo! uv-getnameinfo! uv-cancel! uv-dns-request?)
@@ -185,6 +186,7 @@
         (constructor 'make-uv-pipe make-uv-pipe uv-pipe?)
         (constructor 'make-uv-signal make-uv-signal uv-signal?)
         (constructor 'make-uv-async (lambda (loop) (make-uv-async loop nop)) uv-async?)
+        (constructor 'make-uv-prepare make-uv-prepare uv-prepare?)
         (make-verb 'uv-accept! accept-prepare
                    (lambda (loop server) (uv-accept! server)) uv-tcp?)
         (make-verb 'uv-spawn! pending-cell spawn-call uv-process?)

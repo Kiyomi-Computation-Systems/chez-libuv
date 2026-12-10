@@ -14,6 +14,7 @@ this binding, how do you call it, and which libraries export it?
 | `(libuv loop)` | Loops: construction, running, closing and teardown. |
 | `(libuv handle)` | Handle predicates, state, buffer sizes and `uv-close!`. |
 | `(libuv timer)` | Timers. |
+| `(libuv prepare)` | Prepare handles. |
 | `(libuv tcp)` | TCP handles, plus the stream verbs. |
 | `(libuv stream)` | Reading, writing and shutting down TCP handles and pipes. |
 | `(libuv pipe)` | Pipes for child stdio. |
@@ -244,6 +245,15 @@ Returns true if `object` is an async handle, open or closed.
 **Available from:** `(libuv)`, `(libuv handle)`\
 **Details:** [The event loop](loops.md)
 
+### `uv-prepare?` (predicate)
+
+`(uv-prepare? object) -> boolean`
+
+Returns true if `object` is a prepare handle, open or closed.
+
+**Available from:** `(libuv)`, `(libuv handle)`\
+**Details:** [Prepare handles](prepare.md)
+
 ### `uv-handle-open?` (predicate)
 
 `(uv-handle-open? object) -> boolean`
@@ -404,6 +414,38 @@ Sets the repeat interval, an exact integer from 0 below 2^64. It takes effect th
 **Available from:** `(libuv)`, `(libuv timer)`\
 **Raises:** `&uv-invalid-argument` with reason `'repeat-out-of-range`, `&uv-handle-closed`, `&uv-wrong-thread`\
 **Details:** [Timers](timers.md)
+
+## Prepare handles
+
+### `make-uv-prepare` (procedure)
+
+`(make-uv-prepare loop) -> uv-prepare`
+
+Makes a prepare handle on the loop. It is idle until you start it.
+
+**Available from:** `(libuv)`, `(libuv prepare)`\
+**Raises:** `&uv-handle-closed` if the loop is closed, `&uv-invalid-argument` with reason `'not-a-uv-loop`, `&uv-wrong-thread`\
+**Details:** [Prepare handles](prepare.md)
+
+### `uv-prepare-start!` (procedure)
+
+`(uv-prepare-start! prepare on-prepare) -> unspecified`
+
+Starts the handle: `on-prepare` is called with the handle once on every turn of the loop, just before the loop waits for I/O, until you stop or close the handle. A start on a started handle changes nothing and keeps the callback it was started with. A started handle keeps the loop alive.
+
+**Available from:** `(libuv)`, `(libuv prepare)`\
+**Raises:** `&uv-invalid-argument` with reason `'not-a-uv-prepare`, `'not-a-uv-handle` or `'on-prepare-not-a-procedure`, `&uv-handle-closed`, `&uv-wrong-thread`, `&uv-errno-error`\
+**Details:** [Prepare handles](prepare.md)
+
+### `uv-prepare-stop!` (procedure)
+
+`(uv-prepare-stop! prepare) -> unspecified`
+
+Stops the handle, so its callback is not called again until a later start. A stop of a handle that is not started does nothing. Close the handle when you are done with it.
+
+**Available from:** `(libuv)`, `(libuv prepare)`\
+**Raises:** `&uv-invalid-argument` with reason `'not-a-uv-prepare` or `'not-a-uv-handle`, `&uv-handle-closed`, `&uv-wrong-thread`, `&uv-errno-error`\
+**Details:** [Prepare handles](prepare.md)
 
 ## TCP
 

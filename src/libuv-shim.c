@@ -154,6 +154,7 @@ static const struct chez_uv_constant_entry chez_uv_constant_table[] = {
   { "SIGSTOP", SIGSTOP },
   { "UV_SIGNAL", UV_SIGNAL },
   { "UV_ASYNC",  UV_ASYNC },
+  { "UV_PREPARE", UV_PREPARE },
 
   /* Version-gated bind flag. UV_TCP_REUSEPORT (TCP SO_REUSEPORT with load
    * balancing) is an enum constant, so it is invisible to #ifdef; it is guarded
@@ -294,6 +295,7 @@ static long live_process         = 0;
 static long live_spawn_options   = 0;
 static long live_signal          = 0;
 static long live_async           = 0;
+static long live_prepare         = 0;
 
 void chez_uv_count_loop_new(void)  { count_add(&live_loop, 1); }
 void chez_uv_count_loop_free(void) { count_add(&live_loop, -1); }
@@ -346,6 +348,10 @@ long chez_uv_live_signal(void)       { return count_read(&live_signal); }
 void chez_uv_count_async_new(void)  { count_add(&live_async, 1); }
 void chez_uv_count_async_free(void) { count_add(&live_async, -1); }
 long chez_uv_live_async(void)       { return count_read(&live_async); }
+
+void chez_uv_count_prepare_new(void)  { count_add(&live_prepare, 1); }
+void chez_uv_count_prepare_free(void) { count_add(&live_prepare, -1); }
+long chez_uv_live_prepare(void)       { return count_read(&live_prepare); }
 
 static long live_block = 0;
 long chez_uv_live_block(void) { return count_read(&live_block); }
@@ -403,6 +409,10 @@ long chez_uv_live_signal(void)       { return 0; }
 void chez_uv_count_async_new(void)  { }
 void chez_uv_count_async_free(void) { }
 long chez_uv_live_async(void)       { return 0; }
+
+void chez_uv_count_prepare_new(void)  { }
+void chez_uv_count_prepare_free(void) { }
+long chez_uv_live_prepare(void)       { return 0; }
 
 long chez_uv_live_block(void) { return 0; }
 

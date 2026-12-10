@@ -64,7 +64,8 @@
               count-process-new! count-process-free!
               count-spawn-options-new! count-spawn-options-free!
               count-signal-new! count-signal-free!
-              count-async-new! count-async-free!)
+              count-async-new! count-async-free!
+              count-prepare-new! count-prepare-free!)
         (only (libuv private handles)
               registry-count registry-lock with-step-lock handle-in-loop-queue?
               registry-register! registry-deregister!
@@ -468,7 +469,8 @@
         (cons count-process-new! count-process-free!)
         (cons count-spawn-options-new! count-spawn-options-free!)
         (cons count-signal-new! count-signal-free!)
-        (cons count-async-new! count-async-free!)))
+        (cons count-async-new! count-async-free!)
+        (cons count-prepare-new! count-prepare-free!)))
 
 (define counter-rounds 20000)
 

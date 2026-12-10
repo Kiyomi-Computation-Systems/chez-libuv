@@ -525,6 +525,20 @@
       'distinct-positive
       'wrong))
 
+;; UV_PREPARE likewise, sized at runtime via
+;; (uv-handle-size (uv-prepare-type)).
+(test-equal "UV_PREPARE is snapshotted and distinct from the other handle type tags"
+  'distinct-positive
+  (if (and (integer? (uv-prepare-type))
+           (exact? (uv-prepare-type))
+           (positive? (uv-prepare-type))
+           (not (memv (uv-prepare-type)
+                      (list (uv-timer-type) (uv-tcp-type) (uv-signal-type)
+                            (uv-async-type)
+                            (uv-process-type) (uv-named-pipe-type)))))
+      'distinct-positive
+      'wrong))
+
 ;; UV_ASYNC must be a snapshotted, distinct handle type tag, exactly like
 ;; UV_SIGNAL above. Sized at runtime via (uv-handle-size (uv-async-type));
 ;; there is no SIZEOF_UV_ASYNC_T, as there is no SIZEOF_UV_SIGNAL_T.
@@ -2572,20 +2586,20 @@
 
 ;; Every class, in live-counts' order. block counts every block the shim's
 ;; allocator hands the binding, whatever it holds.
-(test-equal "live-counts reports all fourteen allocation classes"
+(test-equal "live-counts reports all fifteen allocation classes"
   '(loop tcp timer write-req connect-req
     getaddrinfo-req getnameinfo-req read-buffer pipe process spawn-options
-    signal async block)
+    signal async prepare block)
   (map car (live-counts)))
 
 (test-equal "the counters start at zero"
   #t (for-all (lambda (p) (zero? (cdr p))) (live-counts)))
 
-;; SEED / PRECONDITION, asserted before the fourteen-class matrix below.
+;; SEED / PRECONDITION, asserted before the fifteen-class matrix below.
 ;; Every assertion in that matrix requires the DEV shim (built with
 ;; CHEZ_LIBUV_DEBUG_COUNTERS -- the Makefile's CFLAGS_DEV). Against a
 ;; production shim the counter entry points are no-ops whose live queries
-;; always return 0, so all fourteen "increments are visible" assertions would
+;; always return 0, so all fifteen "increments are visible" assertions would
 ;; fail while pointing at cross-wiring that is not there. This names the
 ;; real precondition first, so it is the assertion that fails, by name.
 (count-loop-new!)
@@ -2593,7 +2607,7 @@
   1 (live-count 'loop))
 (count-loop-free!)
 
-;; All fourteen classes, not just one. There are twenty-six near-identical
+;; All fifteen classes, not just one. There are twenty-eight near-identical
 ;; count entry point names in the shim, and binding count-timer-new! to
 ;; chez_uv_count_tcp_new would be invisible to any test that only exercised
 ;; a single class. Each class is driven to a non-zero value (the seed),
@@ -2620,6 +2634,7 @@
               count-spawn-options-new! count-spawn-options-free!)
         (list 'signal count-signal-new! count-signal-free!)
         (list 'async  count-async-new!  count-async-free!)
+        (list 'prepare count-prepare-new! count-prepare-free!)
         ;; The block class has no count entries of its own: the shim's
         ;; allocator and free count it, so it is driven through those.
         (let ((held '()))
@@ -2789,10 +2804,10 @@
 (test-equal "the shim this process loaded is the one config.sls names"
   shim-path (shim-file))
 
-;; --- the thirteen callback dispatcher slots, BEFORE anything installs them --
+;; --- the fourteen callback dispatcher slots, BEFORE anything installs them --
 ;; These rows live here, and only here, because this is the one suite whose
 ;; import chain never reaches (libuv private handles) -- and handles.sls
-;; installs the thirteen dispatchers in its own library body, at instantiation
+;; installs the fourteen dispatchers in its own library body, at instantiation
 ;; (the slots are filled exactly once, by handles.sls). In every other
 ;; suite's process the install has therefore already happened before the
 ;; first test line runs, so the uninstalled state, the partial-install
@@ -2800,9 +2815,9 @@
 ;;
 ;; ORDER IS LOAD-BEARING: the slots are process-global and install-once, so
 ;; every "not installed yet" assertion has to run before the install below.
-(test-equal "dispatcher-names names the thirteen callback types that cross into Scheme"
+(test-equal "dispatcher-names names the fourteen callback types that cross into Scheme"
   '(read connection write-done close timer shutdown connect
-    getaddrinfo getnameinfo exit walk signal async)
+    getaddrinfo getnameinfo exit walk signal async prepare)
   dispatcher-names)
 
 (test-equal "before installation, dispatchers-installed? is false"
@@ -2856,7 +2871,7 @@
     ((dispatcher-ref 'async) 0)
     #f))
 
-(test-equal "dispatcher-ref rejects a name that is not one of the thirteen"
+(test-equal "dispatcher-ref rejects a name that is not one of the fourteen"
   '(uv-dispatcher-ref unknown-dispatcher)
   (guard (e ((uv-invalid-argument? e)
              (list (uv-invalid-argument-who e) (uv-invalid-argument-reason e)))
@@ -2867,7 +2882,7 @@
 ;; A partial install must be refused OUTRIGHT, leaving nothing installed --
 ;; a half-installed dispatcher table would hand libuv a trampoline that
 ;; raises from inside a C frame.
-(test-equal "an install missing one of the thirteen is refused, naming who and why"
+(test-equal "an install missing one of the fourteen is refused, naming who and why"
   '(uv-install-callback-dispatchers! incomplete-dispatcher-set)
   (guard (e ((uv-invalid-argument? e)
              (list (uv-invalid-argument-who e) (uv-invalid-argument-reason e)))

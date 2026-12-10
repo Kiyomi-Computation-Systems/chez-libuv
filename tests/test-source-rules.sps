@@ -1041,7 +1041,8 @@
 (define shim-counters
   '(live_loop live_tcp live_timer live_write_req live_connect_req
     live_getaddrinfo_req live_getnameinfo_req live_read_buffer live_pipe
-    live_process live_spawn_options live_signal live_async live_block))
+    live_process live_spawn_options live_signal live_async live_prepare
+    live_block))
 
 (test-begin "source-rules")
 
@@ -1984,7 +1985,9 @@
     (uv-process-pid . record)
     (make-uv-signal . record) (uv-signal-start! . record)
     (uv-signal-start-oneshot! . record) (uv-signal-stop! . record)
-    (make-uv-async . record) (uv-async-send! . record)))
+    (make-uv-async . record) (uv-async-send! . record)
+    (make-uv-prepare . record) (uv-prepare-start! . record)
+    (uv-prepare-stop! . record)))
 
 ;; The checks that refuse anything but a loop, handle or request.
 (define record-checks
@@ -2204,6 +2207,7 @@
     (raw-err-name-r 3 errno->symbol constant)
     (uv-handle-size 1 make-uv-async constant)
     (uv-handle-size 1 make-uv-pipe constant)
+    (uv-handle-size 1 make-uv-prepare constant)
     (uv-handle-size 1 layout-options-block constant)
     (uv-handle-size 1 make-uv-signal constant)
     (uv-handle-size 1 make-uv-tcp constant)

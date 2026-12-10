@@ -83,6 +83,7 @@ last thing, so the run ends.
 - [Threads](threads.md): one thread per loop, handing a loop over, and waking
   a loop from another thread.
 - [Timers](timers.md): one-shot and repeating timers.
+- [Prepare handles](prepare.md): a callback on every turn of the loop.
 - [TCP and streams](tcp.md): listening, connecting, reading and writing.
 - [Flow control](flow-control.md): buffers, the write queue, and pausing
   reads.

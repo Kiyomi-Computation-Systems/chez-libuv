@@ -26,6 +26,25 @@ All notable changes to this project are documented here. This project follows
   - The shim gains the constant `SIZEOF_UV_OS_FD_T`, so a shim built from
     older sources is refused at load with `&uv-constant-unavailable`.
     Rebuild it with the library.
+- **Prepare handles**, binding libuv's `uv_prepare_t`: a callback run
+  once on every turn of the loop, just before the loop waits for I/O.
+  `(libuv prepare)` exports `make-uv-prepare`, `uv-prepare-start!` and
+  `uv-prepare-stop!`, `(libuv handle)` exports `uv-prepare?`, and
+  `(libuv)` exports all four.
+  - A prepare handle is a handle like a timer: `uv-close!`, the handle
+    predicates, loop-thread affinity, the guarded callback seam and
+    teardown all apply. The callback receives the handle.
+  - A start on a started handle changes nothing and keeps its callback,
+    and a stop of a stopped handle does nothing, as libuv's do.
+  - A started handle keeps its loop alive, and does not keep the loop
+    from sleeping. The library binds neither `uv_ref` nor `uv_unref`:
+    stop the handle to let the loop end.
+  - One call allocates what a timer's firing does, about 400 bytes on
+    Chez 10.4.1, nearly all of it the seam's guard, and took 230 ns on
+    x86-64 Linux over a million turns. `tests/test-callback-alloc.sps`
+    holds the bytes.
+  - The shim gains the constant `UV_PREPARE` and a debug counter.
+  - See `docs/prepare.md`.
 
 ### Changed
 

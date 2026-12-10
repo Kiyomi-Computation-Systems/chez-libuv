@@ -9,6 +9,7 @@
 
           ;; handles
           uv-handle? uv-timer? uv-tcp? uv-pipe? uv-process? uv-signal? uv-async?
+          uv-prepare?
           uv-handle-open? uv-handle-closing? uv-handle-state
           uv-handle-loop uv-close!
           uv-send-buffer-size uv-send-buffer-size!
@@ -39,6 +40,9 @@
           make-uv-pipe
 
           uv-spawn! uv-process-kill! uv-kill! uv-process-pid uv-os-getpid
+
+          ;; prepare handles
+          make-uv-prepare uv-prepare-start! uv-prepare-stop!
 
           ;; signals
           make-uv-signal
@@ -92,6 +96,7 @@
           (libuv pipe)
           (libuv process)
           (libuv signal)
+          (libuv prepare)
           (libuv async)
           (libuv dns)
           (libuv private conditions)

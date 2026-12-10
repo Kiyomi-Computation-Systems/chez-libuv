@@ -53,6 +53,7 @@
         (libuv tcp)
         (libuv pipe)
         (libuv signal)
+        (libuv prepare)
         (libuv async)
         (libuv stream)
         (libuv dns)
@@ -144,7 +145,8 @@
 ;; tests/test-source-rules.sps holds this list to every verb (libuv)
 ;; exports that reaches an owner check.
 (define verbs
-  '(make-uv-timer make-uv-tcp make-uv-pipe make-uv-signal make-uv-async uv-accept!
+  '(make-uv-timer make-uv-tcp make-uv-pipe make-uv-signal make-uv-async
+    make-uv-prepare uv-accept!
     uv-update-time!
     uv-tcp-bind! uv-tcp-getsockname-port uv-tcp-sockname-address uv-tcp-peer-address
     uv-send-buffer-size uv-send-buffer-size! uv-recv-buffer-size uv-recv-buffer-size!
@@ -152,6 +154,7 @@
     uv-listen! uv-tcp-nodelay! uv-tcp-keepalive! uv-tcp-keepalive!/off
     uv-timer-start! uv-timer-stop! uv-timer-again! uv-timer-repeat uv-timer-set-repeat!
     uv-signal-start! uv-signal-start-oneshot! uv-signal-stop!
+    uv-prepare-start! uv-prepare-stop!
     uv-write! uv-write*! uv-shutdown! uv-read-start! uv-read-stop!
     uv-stream-write-queue-size
     uv-tcp-connect! uv-getaddrinfo! uv-getnameinfo! uv-cancel!
@@ -235,6 +238,11 @@
     (uv-timer-start! t nop 3600000 3600000)
     t))
 
+(define (prepare-started loop)
+  (let ((p (make-uv-prepare loop)))
+    (uv-prepare-start! p nop)
+    p))
+
 (define (signal-started loop)
   (let ((s (make-uv-signal loop)))
     (uv-signal-start! s 'sigusr2 nop)
@@ -246,6 +254,7 @@
   (define (on target)
     (if target (make-fixture target '()) (list 'no-fixture verb)))
   (cond ((memq verb '(make-uv-timer make-uv-tcp make-uv-pipe make-uv-signal make-uv-async
+                      make-uv-prepare
                       uv-update-time! uv-getaddrinfo! uv-getnameinfo! uv-spawn!))
          (on loop))
         ((eq? verb 'uv-accept!) (on (pending-server loop)))
@@ -259,6 +268,8 @@
         ((memq verb '(uv-timer-stop! uv-timer-again!)) (on (timer-started loop)))
         ((memq verb '(uv-signal-start! uv-signal-start-oneshot!)) (on (make-uv-signal loop)))
         ((eq? verb 'uv-signal-stop!) (on (signal-started loop)))
+        ((eq? verb 'uv-prepare-start!) (on (make-uv-prepare loop)))
+        ((eq? verb 'uv-prepare-stop!) (on (prepare-started loop)))
         ((eq? verb 'uv-cancel!)
          (on (uv-getaddrinfo! loop "127.0.0.1" "80" nop)))
         ((memq verb '(uv-process-kill! uv-process-pid)) (cat-child loop))
@@ -271,6 +282,7 @@
         ((eq? verb 'make-uv-tcp) (make-uv-tcp t))
         ((eq? verb 'make-uv-pipe) (make-uv-pipe t))
         ((eq? verb 'make-uv-signal) (make-uv-signal t))
+        ((eq? verb 'make-uv-prepare) (make-uv-prepare t))
         ((eq? verb 'make-uv-async) (make-uv-async t nop))
         ((eq? verb 'uv-accept!) (uv-accept! t))
         ((eq? verb 'uv-update-time!) (uv-update-time! t))
@@ -295,6 +307,8 @@
         ((eq? verb 'uv-signal-start!) (uv-signal-start! t 'sigusr2 nop))
         ((eq? verb 'uv-signal-start-oneshot!) (uv-signal-start-oneshot! t 'sigusr2 nop))
         ((eq? verb 'uv-signal-stop!) (uv-signal-stop! t))
+        ((eq? verb 'uv-prepare-start!) (uv-prepare-start! t nop))
+        ((eq? verb 'uv-prepare-stop!) (uv-prepare-stop! t))
         ((eq? verb 'uv-write!) (uv-write! t (make-bytevector 16 7) nop))
         ((eq? verb 'uv-write*!) (uv-write*! t (list (make-bytevector 16 7)) nop))
         ((eq? verb 'uv-shutdown!) (uv-shutdown! t nop))
