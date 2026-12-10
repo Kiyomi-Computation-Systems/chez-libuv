@@ -291,7 +291,8 @@
         (cons 'SIZEOF_UV_GETADDRINFO_T sizeof-uv-getaddrinfo-t)
         (cons 'SIZEOF_UV_GETNAMEINFO_T sizeof-uv-getnameinfo-t)
         (cons 'SIZEOF_ADDRINFO      sizeof-addrinfo)
-        (cons 'SIZEOF_SOCKADDR_IN6  sizeof-sockaddr-in6)))
+        (cons 'SIZEOF_SOCKADDR_IN6  sizeof-sockaddr-in6)
+        (cons 'SIZEOF_UV_OS_FD_T    sizeof-uv-os-fd-t)))
 
 (for-each
  (lambda (entry)
@@ -520,6 +521,20 @@
            (positive? (uv-signal-type))
            (not (memv (uv-signal-type)
                       (list (uv-timer-type) (uv-tcp-type)
+                            (uv-process-type) (uv-named-pipe-type)))))
+      'distinct-positive
+      'wrong))
+
+;; UV_PREPARE likewise, sized at runtime via
+;; (uv-handle-size (uv-prepare-type)).
+(test-equal "UV_PREPARE is snapshotted and distinct from the other handle type tags"
+  'distinct-positive
+  (if (and (integer? (uv-prepare-type))
+           (exact? (uv-prepare-type))
+           (positive? (uv-prepare-type))
+           (not (memv (uv-prepare-type)
+                      (list (uv-timer-type) (uv-tcp-type) (uv-signal-type)
+                            (uv-async-type)
                             (uv-process-type) (uv-named-pipe-type)))))
       'distinct-positive
       'wrong))
@@ -1514,6 +1529,46 @@
                (free! cell)))
            'no-raise))
        '(2147483648 -2147483649)))
+
+;; c-descriptor-ref reads uv_fileno's cell at the width the shim compiled
+;; uv_os_fd_t to. Each width's cell holds a value only that width's read
+;; answers: all ones is -1 as an int and the largest address as a pointer,
+;; and an int read of the second cell would see only one of its halves.
+(test-equal "uv_os_fd_t is as wide as an int or as a pointer"
+  'a-width-it-reads
+  (if (memv (sizeof-uv-os-fd-t) (list (foreign-sizeof 'int) (foreign-sizeof 'uptr)))
+      'a-width-it-reads
+      (list 'width (sizeof-uv-os-fd-t))))
+
+(test-equal "c-descriptor-ref reads an int's width signed, and a pointer's width whole and unsigned"
+  (list -1 7 (- (expt 256 (foreign-sizeof 'uptr)) 1) (+ (expt 256 (foreign-sizeof 'int)) 7))
+  (let ((cell (alloc-zeroed (foreign-sizeof 'uptr))))
+    (define (read-after! type value size)
+      (zero-out! cell (foreign-sizeof 'uptr))
+      (foreign-set! type cell 0 value)
+      (c-descriptor-ref cell size))
+    (let ((answers
+           (list (read-after! 'int -1 (foreign-sizeof 'int))
+                 (read-after! 'int 7 (foreign-sizeof 'int))
+                 (read-after! 'uptr (- (expt 256 (foreign-sizeof 'uptr)) 1)
+                              (foreign-sizeof 'uptr))
+                 (read-after! 'uptr (+ (expt 256 (foreign-sizeof 'int)) 7)
+                              (foreign-sizeof 'uptr)))))
+      (free! cell)
+      answers)))
+
+(test-equal "c-descriptor-ref answers, without raising or reading, for no address and for a width it has no type for"
+  '(null-or-invalid-source null-or-invalid-source descriptor-width-unsupported
+    descriptor-width-unsupported)
+  (let* ((cell (alloc-zeroed (foreign-sizeof 'uptr)))
+         (answers
+          (guard (e (#t (list 'raised (describe e))))
+            (list (c-descriptor-ref 0 (foreign-sizeof 'int))
+                  (c-descriptor-ref 'cell (foreign-sizeof 'int))
+                  (c-descriptor-ref cell 1)
+                  (c-descriptor-ref cell 'wide)))))
+    (free! cell)
+    answers))
 
 (test-equal "c-int-ref rejects a null source, naming who"
   'uv-c-int-ref
@@ -2531,20 +2586,20 @@
 
 ;; Every class, in live-counts' order. block counts every block the shim's
 ;; allocator hands the binding, whatever it holds.
-(test-equal "live-counts reports all fourteen allocation classes"
+(test-equal "live-counts reports all fifteen allocation classes"
   '(loop tcp timer write-req connect-req
     getaddrinfo-req getnameinfo-req read-buffer pipe process spawn-options
-    signal async block)
+    signal async prepare block)
   (map car (live-counts)))
 
 (test-equal "the counters start at zero"
   #t (for-all (lambda (p) (zero? (cdr p))) (live-counts)))
 
-;; SEED / PRECONDITION, asserted before the fourteen-class matrix below.
+;; SEED / PRECONDITION, asserted before the fifteen-class matrix below.
 ;; Every assertion in that matrix requires the DEV shim (built with
 ;; CHEZ_LIBUV_DEBUG_COUNTERS -- the Makefile's CFLAGS_DEV). Against a
 ;; production shim the counter entry points are no-ops whose live queries
-;; always return 0, so all fourteen "increments are visible" assertions would
+;; always return 0, so all fifteen "increments are visible" assertions would
 ;; fail while pointing at cross-wiring that is not there. This names the
 ;; real precondition first, so it is the assertion that fails, by name.
 (count-loop-new!)
@@ -2552,7 +2607,7 @@
   1 (live-count 'loop))
 (count-loop-free!)
 
-;; All fourteen classes, not just one. There are twenty-six near-identical
+;; All fifteen classes, not just one. There are twenty-eight near-identical
 ;; count entry point names in the shim, and binding count-timer-new! to
 ;; chez_uv_count_tcp_new would be invisible to any test that only exercised
 ;; a single class. Each class is driven to a non-zero value (the seed),
@@ -2579,6 +2634,7 @@
               count-spawn-options-new! count-spawn-options-free!)
         (list 'signal count-signal-new! count-signal-free!)
         (list 'async  count-async-new!  count-async-free!)
+        (list 'prepare count-prepare-new! count-prepare-free!)
         ;; The block class has no count entries of its own: the shim's
         ;; allocator and free count it, so it is driven through those.
         (let ((held '()))
@@ -2748,10 +2804,10 @@
 (test-equal "the shim this process loaded is the one config.sls names"
   shim-path (shim-file))
 
-;; --- the thirteen callback dispatcher slots, BEFORE anything installs them --
+;; --- the fourteen callback dispatcher slots, BEFORE anything installs them --
 ;; These rows live here, and only here, because this is the one suite whose
 ;; import chain never reaches (libuv private handles) -- and handles.sls
-;; installs the thirteen dispatchers in its own library body, at instantiation
+;; installs the fourteen dispatchers in its own library body, at instantiation
 ;; (the slots are filled exactly once, by handles.sls). In every other
 ;; suite's process the install has therefore already happened before the
 ;; first test line runs, so the uninstalled state, the partial-install
@@ -2759,9 +2815,9 @@
 ;;
 ;; ORDER IS LOAD-BEARING: the slots are process-global and install-once, so
 ;; every "not installed yet" assertion has to run before the install below.
-(test-equal "dispatcher-names names the thirteen callback types that cross into Scheme"
+(test-equal "dispatcher-names names the fourteen callback types that cross into Scheme"
   '(read connection write-done close timer shutdown connect
-    getaddrinfo getnameinfo exit walk signal async)
+    getaddrinfo getnameinfo exit walk signal async prepare)
   dispatcher-names)
 
 (test-equal "before installation, dispatchers-installed? is false"
@@ -2815,7 +2871,7 @@
     ((dispatcher-ref 'async) 0)
     #f))
 
-(test-equal "dispatcher-ref rejects a name that is not one of the thirteen"
+(test-equal "dispatcher-ref rejects a name that is not one of the fourteen"
   '(uv-dispatcher-ref unknown-dispatcher)
   (guard (e ((uv-invalid-argument? e)
              (list (uv-invalid-argument-who e) (uv-invalid-argument-reason e)))
@@ -2826,7 +2882,7 @@
 ;; A partial install must be refused OUTRIGHT, leaving nothing installed --
 ;; a half-installed dispatcher table would hand libuv a trampoline that
 ;; raises from inside a C frame.
-(test-equal "an install missing one of the thirteen is refused, naming who and why"
+(test-equal "an install missing one of the fourteen is refused, naming who and why"
   '(uv-install-callback-dispatchers! incomplete-dispatcher-set)
   (guard (e ((uv-invalid-argument? e)
              (list (uv-invalid-argument-who e) (uv-invalid-argument-reason e)))

@@ -1,6 +1,7 @@
 #!r6rs
 ;;; SRFI-64 suite for the constructors split or dropped by an engine: the
-;;; handle constructors (make-uv-timer, -tcp, -pipe, -signal, -async),
+;;; handle constructors (make-uv-timer, -tcp, -pipe, -signal, -async,
+;;; -prepare),
 ;;; uv-accept!, which makes the client it accepts into, make-uv-loop and
 ;;; call-with-uv-loop.
 ;;;
@@ -14,6 +15,7 @@
         (libuv tcp)
         (libuv pipe)
         (libuv signal)
+        (libuv prepare)
         (libuv async)
         (libuv private handles)
         (libuv private conditions)
@@ -165,6 +167,7 @@
         (constructor 'make-uv-pipe make-uv-pipe)
         (constructor 'make-uv-signal make-uv-signal)
         (constructor 'make-uv-async (lambda (loop) (make-uv-async loop nop)))
+        (constructor 'make-uv-prepare make-uv-prepare)
         (make-variant 'uv-accept! accept-prepare
                       (lambda (loop server) (uv-accept! server)))))
 
@@ -565,7 +568,8 @@
 (test-equal "a constructor on a loop left open with no native block is refused, not made"
   '((make-uv-timer null-loop-pointer) (make-uv-tcp null-loop-pointer)
     (make-uv-pipe null-loop-pointer) (make-uv-signal null-loop-pointer)
-    (make-uv-async null-loop-pointer) (uv-accept! null-handle-pointer)
+    (make-uv-async null-loop-pointer) (make-uv-prepare null-loop-pointer)
+    (uv-accept! null-handle-pointer)
     interrupts-enabled)
   (let* ((l (make-uv-loop))
          (server-loop (make-uv-loop))
@@ -588,6 +592,7 @@
                       (lambda () (make-uv-pipe l))
                       (lambda () (make-uv-signal l))
                       (lambda () (make-uv-async l nop))
+                      (lambda () (make-uv-prepare l))
                       (lambda () (uv-accept! server))))))
       (set-loop-state! l 'closed)
       (set-handle-state! server 'closed)

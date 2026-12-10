@@ -55,8 +55,9 @@ to layers built on top of it.
 |-------------------+------------------------------------------------------------------|
 | ~(libuv)~         | Everything below, the condition types and the version queries    |
 | ~(libuv loop)~    | Loops: run, stop, the cached clock, close and teardown           |
-| ~(libuv handle)~  | What every handle shares, and TCP and pipe socket buffer sizes   |
+| ~(libuv handle)~  | What every handle shares, socket buffer sizes, the OS descriptor |
 | ~(libuv timer)~   | One-shot and repeating timers                                    |
+| ~(libuv prepare)~ | Prepare handles: a callback on every turn of the loop            |
 | ~(libuv tcp)~     | Bind, listen, accept, connect, nodelay, keepalive, addresses     |
 | ~(libuv stream)~  | Reads with backpressure, scalar and vectored writes, shutdown    |
 | ~(libuv pipe)~    | Pipes for child-process stdio                                    |
@@ -163,6 +164,7 @@ renders them into ~build/site/~, the pages published on GitHub Pages.
 | [[file:docs/callbacks.md][Callbacks]]               | What a callback may do, raises, escapes and engines               |
 | [[file:docs/threads.md][Threads]]                   | One thread per loop, handing a loop over, async wakeups           |
 | [[file:docs/timers.md][Timers]]                     | One-shot and repeating timers                                     |
+| [[file:docs/prepare.md][Prepare handles]]           | A callback on every turn of the loop                              |
 | [[file:docs/tcp.md][TCP and streams]]               | Listening, connecting, reading and writing                        |
 | [[file:docs/flow-control.md][Flow control]]         | Buffers, the write queue, pausing reads                           |
 | [[file:docs/processes.md][Processes and pipes]]     | Running a child and talking to it                                 |

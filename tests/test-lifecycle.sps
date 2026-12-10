@@ -28,6 +28,7 @@
         (libuv timer)
         (libuv tcp)
         (libuv signal)
+        (libuv prepare)
         (libuv process)
         (libuv private handles)
         (libuv private conditions)
@@ -575,6 +576,45 @@
   (uv-loop-teardown! l))
 (test-equal "signal counter balanced after 100 arm/fire/close iterations"
   sig-base (live-count 'signal))
+
+;; --- prepare rows ------------------------------------------------------
+(define prep-base (live-count 'prepare))
+
+(let ((l (make-uv-loop)))
+  (let ((p (make-uv-prepare l)))
+    (test-equal "prepare counter counts a construction" (+ prep-base 1) (live-count 'prepare))
+    (uv-close! p)
+    (run-until l (lambda () (eq? (uv-handle-state p) 'closed)) 64))
+  (uv-loop-teardown! l))
+(test-equal "prepare counter balanced after an ordinary close" prep-base (live-count 'prepare))
+
+;; A raising callback still balances: the teardown closes the handle the
+;; raise left started.
+(let ((l (make-uv-loop)))
+  (let ((p (make-uv-prepare l)))
+    (uv-prepare-start! p (lambda (x) (collect) (raise 'lifecycle-boom)))
+    (guard (e (#t 'reraised))
+      (uv-run l 'nowait)))
+  (uv-loop-teardown! l))
+(test-equal "prepare counter balanced after a raising callback" prep-base (live-count 'prepare))
+
+;; 100 make/start/turn/close iterations with a full collection each.
+(define prep-calls 0)
+(let ((l (make-uv-loop)))
+  (let loop ((i 0))
+    (when (< i 100)
+      (let ((p (make-uv-prepare l)))
+        (uv-prepare-start! p (lambda (x) (set! prep-calls (+ prep-calls 1)) (collect)))
+        (uv-run l 'nowait)
+        (uv-close! p)
+        (run-until l (lambda () (eq? (uv-handle-state p) 'closed)) 64)
+        (collect))
+      (loop (+ i 1))))
+  (uv-loop-teardown! l))
+(test-equal "each of 100 started prepare handles was called on its one turn"
+  100 prep-calls)
+(test-equal "prepare counter balanced after 100 start/turn/close iterations"
+  prep-base (live-count 'prepare))
 
 (collect)
 

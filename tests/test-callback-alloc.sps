@@ -62,7 +62,8 @@
         (only (libuv private handles)
               %make-uv-req-record %make-uv-process-record
               registry-register! registry-deregister! registry-count
-              handle-ptr set-signal-on-signal! set-tcp-on-connection!)
+              handle-ptr set-signal-on-signal! set-tcp-on-connection!
+              set-prepare-on-prepare!)
         (only (libuv private constants) uv-eof errno-symbol->value sig-usr1)
         (only (uv-testing) run-until run-until/ticking
               bind-loopback! connect-loopback!)
@@ -191,6 +192,9 @@
 (define paths
   '((read-data 368 1) (read-eof 336 1) (read-error 944 1)
     (connection 336 1) (timer 320 1) (signal 336 1) (async 320 1)
+    (prepare 320 1) (prepare-through-libuv 400 1)
+    ;; a turn the stride skips never enters Scheme: the run alone
+    (prepare-skipped-turn 16 0)
     (exit 336 1) (write-done 336 1) (shutdown 336 1) (connect 336 1)
     ;; the dispatcher guards its conversion of the answer too
     (getaddrinfo 656 2)
@@ -211,7 +215,8 @@
          (on-10.4.1 (car path))
          (guards (cadr path))
          (margin (case name
-                   ((idle-run uv-write! uv-write*! uv-write*-64 uv-shutdown!)
+                   ((idle-run prepare-skipped-turn
+                     uv-write! uv-write*! uv-write*-64 uv-shutdown!)
                     (div a-wind 2))
                    ;; a mean, which a stray stack segment can move
                    ((guarded-callback-through-libuv) (* 2 a-guard))
@@ -267,7 +272,8 @@
 (define trampoline-arity
   '((read . 3) (connection . 2) (write-done . 2) (close . 1)
     (timer . 1) (shutdown . 2) (connect . 2) (getaddrinfo . 3)
-    (getnameinfo . 4) (exit . 3) (walk . 2) (signal . 2) (async . 1)))
+    (getnameinfo . 4) (exit . 3) (walk . 2) (signal . 2) (async . 1)
+    (prepare . 1)))
 
 (test-equal "seed: the arity table names every dispatcher slot"
   dispatcher-names (map car trampoline-arity))
@@ -376,6 +382,15 @@
      (let ((slot (dispatcher-ref 'async)) (ptr (handle-ptr r-async)))
        (delivery-bytes wake-tally (lambda () (slot ptr)))))
 
+;; The callback is set without starting the handle, as the signal's is: a
+;; started prepare handle would run on every turn of r-loop below.
+(define-tally prepare-tally prepare-tally!)
+(define r-prepare (make-uv-prepare r-loop))
+(set-prepare-on-prepare! r-prepare (lambda (p) (prepare-tally!)))
+(row 'prepare "delivering a prepare handle's turn"
+     (let ((slot (dispatcher-ref 'prepare)) (ptr (handle-ptr r-prepare)))
+       (delivery-bytes prepare-tally (lambda () (slot ptr)))))
+
 ;; A process record registered under a pointer of its own: the exit slot
 ;; marks it exited and calls on-exit, and touches no native memory.
 (define-tally exit-tally exit-tally!)
@@ -470,6 +485,33 @@
 (define-tally fire-tally fire-tally!)
 (row 'timer-through-libuv "a uv-run that delivers a timer's firing"
      (firing-bytes fewest-bytes fire-tally (lambda (t) (fire-tally!))))
+
+;; A loop of its own with one started prepare handle: each run that does not
+;; wait is one turn, and delivers one call. A server's callback runs on
+;; every turn, so this is what the binding adds to each.
+(define turn-loop (make-uv-loop))
+(define-tally turn-tally turn-tally!)
+(define turn-prepare (make-uv-prepare turn-loop))
+(uv-prepare-start! turn-prepare (lambda (p) (turn-tally!)))
+(row 'prepare-through-libuv "a uv-run that delivers a prepare handle's turn"
+     (delivery-bytes turn-tally (lambda () (uv-run turn-loop 'nowait))))
+(uv-loop-teardown! turn-loop)
+(uv-loop-close! turn-loop)
+
+;; The same loop with a stride no run here reaches: the shim counts each
+;; turn and calls nothing, so a turn costs what a uv-run with nothing to do
+;; does. The tally shows that libuv ran the turns and Scheme was not entered.
+(define skip-loop (make-uv-loop))
+(define-tally skip-tally skip-tally!)
+(define skip-prepare (make-uv-prepare skip-loop))
+(uv-prepare-start! skip-prepare (lambda (p) (skip-tally!)) 1000000000)
+(row 'prepare-skipped-turn "a uv-run whose prepare handle's stride skips the turn"
+     (fewest-bytes void (lambda () (uv-run skip-loop 'nowait)) always))
+(test-equal "the skipped turns kept the loop alive and called nothing"
+  '(alive 0)
+  (list (if (uv-loop-alive? skip-loop) 'alive 'not-alive) (skip-tally)))
+(uv-loop-teardown! skip-loop)
+(uv-loop-close! skip-loop)
 
 ;; A callback whose own code captures a full continuation, as any guard of
 ;; its own does. A seam that contained raises with a one-shot continuation

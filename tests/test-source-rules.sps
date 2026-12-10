@@ -1041,7 +1041,8 @@
 (define shim-counters
   '(live_loop live_tcp live_timer live_write_req live_connect_req
     live_getaddrinfo_req live_getnameinfo_req live_read_buffer live_pipe
-    live_process live_spawn_options live_signal live_async live_block))
+    live_process live_spawn_options live_signal live_async live_prepare
+    live_block))
 
 (test-begin "source-rules")
 
@@ -1969,6 +1970,7 @@
     (uv-update-time! . record) (uv-loop-close! . record) (uv-loop-teardown! . record)
     (uv-send-buffer-size . record) (uv-send-buffer-size! . record)
     (uv-recv-buffer-size . record) (uv-recv-buffer-size! . record)
+    (uv-fileno . record)
     (make-uv-timer . record) (uv-timer-start! . record) (uv-timer-stop! . record)
     (uv-timer-again! . record) (uv-timer-repeat . record) (uv-timer-set-repeat! . record)
     (make-uv-tcp . record) (uv-tcp-bind! . record) (uv-tcp-getsockname-port . record)
@@ -1983,7 +1985,9 @@
     (uv-process-pid . record)
     (make-uv-signal . record) (uv-signal-start! . record)
     (uv-signal-start-oneshot! . record) (uv-signal-stop! . record)
-    (make-uv-async . record) (uv-async-send! . record)))
+    (make-uv-async . record) (uv-async-send! . record)
+    (make-uv-prepare . record) (uv-prepare-start! . record)
+    (uv-prepare-stop! . record)))
 
 ;; The checks that refuse anything but a loop, handle or request.
 (define record-checks
@@ -2203,6 +2207,7 @@
     (raw-err-name-r 3 errno->symbol constant)
     (uv-handle-size 1 make-uv-async constant)
     (uv-handle-size 1 make-uv-pipe constant)
+    (uv-handle-size 1 make-uv-prepare constant)
     (uv-handle-size 1 layout-options-block constant)
     (uv-handle-size 1 make-uv-signal constant)
     (uv-handle-size 1 make-uv-tcp constant)
@@ -2233,6 +2238,7 @@
     (uv-kill 2 uv-kill! constant)
     (uv-pipe-init 3 init-pipe constant)
     (raw-signal-start 3 uv-signal-start-native (forwards 2))
+    (raw-prepare-arm 3 uv-prepare-start-native (forwards 3))
     (raw-signal-start-oneshot 3 uv-signal-start-oneshot-native (forwards 2))
     (copy-in-unchecked! 3 fill-strings-and-arrays! size)
     (copy-in-unchecked! 4 fill-strings-and-arrays! size)
@@ -2250,6 +2256,7 @@
     (start-write! 5 uv-write*! (caller c-unsigned-int? n))
     (uv-getnameinfo-native 4 start-getnameinfo! constant)
     (uv-signal-start-native 2 uv-signal-start! (via start-signal!))
+    (uv-prepare-start-native 3 uv-prepare-start! (caller c-unsigned-int? every))
     (uv-signal-start-oneshot-native 2 uv-signal-start-oneshot! (via start-signal!))))
 
 ;; The position a key's binding and index name, with its C type: a binding's

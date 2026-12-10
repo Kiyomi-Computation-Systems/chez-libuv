@@ -39,7 +39,8 @@ time. Callbacks on one loop run one after another, on one thread
 ([threads.md](threads.md)).
 
 What each callback receives depends on what called it. Each page says:
-[timers.md](timers.md), [tcp.md](tcp.md), [processes.md](processes.md),
+[timers.md](timers.md), [prepare.md](prepare.md), [tcp.md](tcp.md),
+[processes.md](processes.md),
 [signals.md](signals.md), [dns.md](dns.md), and
 [threads.md](threads.md#wake-a-loop-from-another-thread) for async
 handles.

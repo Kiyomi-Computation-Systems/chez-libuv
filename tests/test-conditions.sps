@@ -72,7 +72,7 @@
 
 ;; --- &uv-handle-closed (kind) --------------------------------------------
 ;; kind is the closed handle's kind ('timer, 'tcp, 'pipe, 'process,
-;; 'signal or 'async) or 'loop; 'timer exercises the closed set.
+;; 'signal, 'async or 'prepare) or 'loop; 'timer exercises the closed set.
 
 (test-equal "handle-closed predicate accepts its own instance"
   #t

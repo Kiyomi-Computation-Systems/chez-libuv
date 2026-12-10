@@ -348,4 +348,6 @@ not-a-uv-timer
 - [loops.md](loops.md): running the loop, and tearing it down.
 - [callbacks.md](callbacks.md): what a callback such as `on-timeout` may
   do, and what happens when it raises.
+- [prepare.md](prepare.md): a callback on every turn of the loop rather
+  than after a delay.
 - [tcp.md](tcp.md): the other handle you will use most.

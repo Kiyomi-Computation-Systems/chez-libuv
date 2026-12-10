@@ -2,13 +2,15 @@
 ;;; SRFI-64 suite for the handle verbs an engine splits or drops:
 ;;; - the scratch verbs, which borrow a block for the call: uv-tcp-bind!,
 ;;;   uv-tcp-getsockname-port, uv-tcp-sockname-address, uv-tcp-peer-address,
-;;;   and the four buffer-size verbs (uv-send-buffer-size,
-;;;   uv-send-buffer-size!, uv-recv-buffer-size, uv-recv-buffer-size!);
+;;;   the four buffer-size verbs (uv-send-buffer-size,
+;;;   uv-send-buffer-size!, uv-recv-buffer-size, uv-recv-buffer-size!) and
+;;;   uv-fileno;
 ;;; - the other TCP verbs: uv-listen!, uv-tcp-nodelay!, uv-tcp-keepalive!;
 ;;; - the timer verbs: uv-timer-start!, uv-timer-stop!, uv-timer-again!,
 ;;;   uv-timer-repeat, uv-timer-set-repeat!;
 ;;; - the signal verbs: uv-signal-start!, uv-signal-start-oneshot!,
 ;;;   uv-signal-stop!;
+;;; - the prepare verbs: uv-prepare-start!, uv-prepare-stop!;
 ;;; - the loop queries, which take a loop: uv-stop!, uv-now, uv-loop-alive?
 ;;;   and uv-update-time!.
 ;;;
@@ -50,11 +52,13 @@
         (libuv tcp)
         (libuv timer)
         (libuv signal)
+        (libuv prepare)
         (libuv private handles)
         (libuv private conditions)
         (only (libuv private native) live-counts alloc-block free-block!
               uv-handle-size uv-loop-size uv-timer-get-repeat)
-        (only (libuv private constants) uv-tcp-type uv-timer-type uv-signal-type)
+        (only (libuv private constants) uv-tcp-type uv-timer-type uv-signal-type
+              uv-prepare-type)
         (uv-sweep)
         (only (uv-testing) run-until/ticking)
         (only (uv-evidence) describe under-memory-tool?)
@@ -105,7 +109,7 @@
 (define scratch-verbs
   '(uv-tcp-bind! uv-tcp-getsockname-port uv-tcp-sockname-address
     uv-tcp-peer-address uv-send-buffer-size uv-send-buffer-size!
-    uv-recv-buffer-size uv-recv-buffer-size!))
+    uv-recv-buffer-size uv-recv-buffer-size! uv-fileno))
 
 (define tcp-verbs
   '(uv-listen! uv-tcp-nodelay! uv-tcp-keepalive! uv-tcp-keepalive!/off))
@@ -116,7 +120,10 @@
 
 (define signal-verbs '(uv-signal-start! uv-signal-start-oneshot! uv-signal-stop!))
 
-(define swept-verbs (append scratch-verbs tcp-verbs timer-verbs signal-verbs))
+(define prepare-verbs '(uv-prepare-start! uv-prepare-stop!))
+
+(define swept-verbs
+  (append scratch-verbs tcp-verbs timer-verbs signal-verbs prepare-verbs))
 
 ;; The loop queries take a loop, not a handle: each run's target is a new
 ;; loop with nothing on it.
@@ -125,13 +132,15 @@
 (define (verb-kind verb)
   (cond ((memq verb timer-verbs) 'timer)
         ((memq verb signal-verbs) 'signal)
+        ((memq verb prepare-verbs) 'prepare)
         ((memq verb loop-verbs) 'loop)
         (else 'tcp)))
 
 ;; The callback each start passes, the one a target that must already be
 ;; started was started with, and the one the mode change below starts with.
-;; None ever runs: the timers are due in an hour, nothing sends the signal,
-;; and nothing connects to a listening target.
+;; None does anything: the timers are due in an hour, nothing sends the
+;; signal, nothing connects to a listening target, and a started prepare
+;; handle's runs on each turn of its loop and answers its name.
 (define the-callback (lambda args 'the-verbs))
 (define prepared-callback (lambda args 'prepared))
 (define changed-callback (lambda args 'changed))
@@ -164,6 +173,7 @@
         ((eq? verb 'uv-send-buffer-size!) (uv-send-buffer-size! h 65536))
         ((eq? verb 'uv-recv-buffer-size) (uv-recv-buffer-size h))
         ((eq? verb 'uv-recv-buffer-size!) (uv-recv-buffer-size! h 65536))
+        ((eq? verb 'uv-fileno) (uv-fileno h))
         ((eq? verb 'uv-listen!) (uv-listen! h 16 the-callback))
         ((eq? verb 'uv-tcp-nodelay!) (uv-tcp-nodelay! h #t))
         ((eq? verb 'uv-tcp-keepalive!) (uv-tcp-keepalive! h #t 60))
@@ -177,6 +187,8 @@
         ((eq? verb 'uv-signal-start-oneshot!)
          (uv-signal-start-oneshot! h 'sigusr2 the-callback))
         ((eq? verb 'uv-signal-stop!) (uv-signal-stop! h))
+        ((eq? verb 'uv-prepare-start!) (uv-prepare-start! h the-callback))
+        ((eq? verb 'uv-prepare-stop!) (uv-prepare-stop! h))
         ((eq? verb 'uv-stop!) (uv-stop! h))
         ((eq? verb 'uv-now) (uv-now h))
         ((eq? verb 'uv-loop-alive?) (uv-loop-alive? h))
@@ -224,12 +236,13 @@
           'connect-never-completed))))
 
 ;; make-handle : symbol -> (or uv-handle uv-loop)
-;; A new handle of h-loop of KIND, 'tcp, 'timer or 'signal, or for 'loop a
+;; A new handle of h-loop of KIND, 'tcp, 'timer, 'signal or 'prepare, or for 'loop a
 ;; new loop.
 (define (make-handle kind)
   (case kind
     ((timer) (make-uv-timer h-loop))
     ((signal) (make-uv-signal h-loop))
+    ((prepare) (make-uv-prepare h-loop))
     ((loop) (make-uv-loop))
     (else (make-uv-tcp h-loop))))
 
@@ -247,6 +260,7 @@
 ;; - a timer of h-loop, started for the stop and the again, which need one
 ;;   running;
 ;; - a signal handle of h-loop, started for the stop;
+;; - a prepare handle of h-loop, started for the stop;
 ;; - a new loop for a loop query.
 ;; A handle it cannot prepare is closed, and the close run to its end, so
 ;; that no later run counts it in its balance and finds it gone.
@@ -263,7 +277,7 @@
     (cond ((uv-loop? h) h)
           ((memq verb '(uv-tcp-bind! uv-timer-start! uv-timer-repeat
                         uv-timer-set-repeat! uv-signal-start!
-                        uv-signal-start-oneshot!))
+                        uv-signal-start-oneshot! uv-prepare-start!))
            h)
           ((eq? verb 'uv-tcp-peer-address)
            (let ((connected (connect! h)))
@@ -274,6 +288,8 @@
            (started (lambda () (uv-timer-start! h prepared-callback an-hour an-hour))))
           ((eq? verb 'uv-signal-stop!)
            (started (lambda () (uv-signal-start! h 'sigusr2 prepared-callback))))
+          ((eq? verb 'uv-prepare-stop!)
+           (started (lambda () (uv-prepare-start! h prepared-callback))))
           (else
            (guard (e (#t (refuse (list 'bind-raised (describe e)))))
              (uv-tcp-bind! h "127.0.0.1" 0)
@@ -353,6 +369,7 @@
   (case kind
     ((timer) (uv-handle-size (uv-timer-type)))
     ((signal) (uv-handle-size (uv-signal-type)))
+    ((prepare) (prepare-block-size (uv-handle-size (uv-prepare-type))))
     ((loop) (uv-loop-size))
     (else (stream-block-size (uv-handle-size (uv-tcp-type))))))
 
@@ -499,6 +516,7 @@
                      (uv-timer-get-repeat ptr)))
       ((signal) (list (uv-is-active ptr) (callback-name (signal-on-signal h))
                       (signal-mode h)))
+      ((prepare) (list (uv-is-active ptr) (callback-name (prepare-on-prepare h))))
       (else (list (uv-is-active ptr) (callback-name (tcp-on-connection h)))))))
 
 ;; promised-whole : symbol -> list
@@ -516,6 +534,8 @@
     (uv-signal-start! 1 the-verbs continuous)
     (uv-signal-start-oneshot! 1 the-verbs oneshot)
     (uv-signal-stop! 0 prepared continuous)
+    (uv-prepare-start! 1 the-verbs)
+    (uv-prepare-stop! 0 prepared)
     (uv-listen! 1 the-verbs)))
 
 (define (promised-whole verb)
@@ -737,6 +757,10 @@
         (refused-run 'tcp #f (lambda (tcp) (uv-send-buffer-size! tcp 65536)))
         (refused-run 'tcp #f uv-recv-buffer-size)
         (refused-run 'tcp #f (lambda (tcp) (uv-recv-buffer-size! tcp 65536)))))
+
+(test-equal "the descriptor query of a client with no socket is refused by libuv, its cell freed"
+  '(refused EBADF)
+  (refused-run 'tcp #f uv-fileno))
 
 ;; A listen libuv refuses: a client bound to the server's port, which the
 ;; bind takes and libuv holds back as an error for the listen to answer.

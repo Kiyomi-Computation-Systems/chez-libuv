@@ -22,6 +22,14 @@ int chez_uv_shim_compiled_version(void) {
   return UV_VERSION_HEX;
 }
 
+/* A prepare handle's stride lives in its handle block, after libuv's
+ * handle, and data points at it from the handle's first start. */
+struct chez_uv_prepare_stride {
+  unsigned int every;
+  unsigned int count;
+  uv_prepare_cb call;
+};
+
 /* Values are compiler-derived and looked up by name; table order is not ABI. */
 struct chez_uv_constant_entry {
   const char *name;
@@ -58,6 +66,7 @@ static const struct chez_uv_constant_entry chez_uv_constant_table[] = {
   { "SIZEOF_SOCKADDR_STORAGE", (long)sizeof(struct sockaddr_storage) },
   { "SIZEOF_ADDRINFO",         (long)sizeof(struct addrinfo) },
   { "SIZEOF_SOCKADDR_IN6",     (long)sizeof(struct sockaddr_in6) },
+  { "SIZEOF_UV_OS_FD_T",       (long)sizeof(uv_os_fd_t) },
 
   { "OFFSETOF_UV_BUF_T_BASE", (long)offsetof(uv_buf_t, base) },
   /* Where uv_read_start keeps the alloc callback: tests/test-tcp.sps reads it
@@ -153,6 +162,9 @@ static const struct chez_uv_constant_entry chez_uv_constant_table[] = {
   { "SIGSTOP", SIGSTOP },
   { "UV_SIGNAL", UV_SIGNAL },
   { "UV_ASYNC",  UV_ASYNC },
+  { "UV_PREPARE", UV_PREPARE },
+  { "SIZEOF_CHEZ_UV_PREPARE_STRIDE",
+    (long)sizeof(struct chez_uv_prepare_stride) },
 
   /* Version-gated bind flag. UV_TCP_REUSEPORT (TCP SO_REUSEPORT with load
    * balancing) is an enum constant, so it is invisible to #ifdef; it is guarded
@@ -231,6 +243,36 @@ void chez_uv_zero(void *dst, size_t len) {
   memset(dst, 0, len);
 }
 
+/* The type libuv's prepare callback must have, checked as the alloc
+ * callback's is below. */
+typedef void chez_uv_prepare_cb_fn(uv_prepare_t *handle);
+chez_uv_prepare_cb_fn chez_uv_prepare_cb;
+extern uv_prepare_cb chez_uv_prepare_cb_type_check;
+extern chez_uv_prepare_cb_fn *chez_uv_prepare_cb_type_check;
+
+void chez_uv_prepare_arm(uv_prepare_t *handle, void *stride,
+                         unsigned int every, uv_prepare_cb call) {
+  struct chez_uv_prepare_stride *s = (struct chez_uv_prepare_stride *)stride;
+  s->every = every;
+  s->count = 0;
+  s->call = call;
+  handle->data = s;
+}
+
+void chez_uv_prepare_cb(uv_prepare_t *handle) {
+  struct chez_uv_prepare_stride *s =
+      (struct chez_uv_prepare_stride *)handle->data;
+  if (s == NULL || s->call == NULL) {
+    return;
+  }
+  s->count++;
+  if (s->count < s->every) {
+    return;
+  }
+  s->count = 0;
+  s->call(handle);
+}
+
 /* The type libuv's alloc callback must have. chez_uv_alloc_cb is declared
  * with it, so its definition must match it, and one object is declared both
  * as this type and as libuv's uv_alloc_cb, so the two declarations conflict
@@ -293,6 +335,7 @@ static long live_process         = 0;
 static long live_spawn_options   = 0;
 static long live_signal          = 0;
 static long live_async           = 0;
+static long live_prepare         = 0;
 
 void chez_uv_count_loop_new(void)  { count_add(&live_loop, 1); }
 void chez_uv_count_loop_free(void) { count_add(&live_loop, -1); }
@@ -345,6 +388,10 @@ long chez_uv_live_signal(void)       { return count_read(&live_signal); }
 void chez_uv_count_async_new(void)  { count_add(&live_async, 1); }
 void chez_uv_count_async_free(void) { count_add(&live_async, -1); }
 long chez_uv_live_async(void)       { return count_read(&live_async); }
+
+void chez_uv_count_prepare_new(void)  { count_add(&live_prepare, 1); }
+void chez_uv_count_prepare_free(void) { count_add(&live_prepare, -1); }
+long chez_uv_live_prepare(void)       { return count_read(&live_prepare); }
 
 static long live_block = 0;
 long chez_uv_live_block(void) { return count_read(&live_block); }
@@ -402,6 +449,10 @@ long chez_uv_live_signal(void)       { return 0; }
 void chez_uv_count_async_new(void)  { }
 void chez_uv_count_async_free(void) { }
 long chez_uv_live_async(void)       { return 0; }
+
+void chez_uv_count_prepare_new(void)  { }
+void chez_uv_count_prepare_free(void) { }
+long chez_uv_live_prepare(void)       { return 0; }
 
 long chez_uv_live_block(void) { return 0; }
 

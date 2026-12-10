@@ -2,16 +2,19 @@
 ;;; Shared handle state and explicit asynchronous close ownership.
 (library (libuv handle)
   (export uv-handle? uv-timer? uv-tcp? uv-pipe? uv-process? uv-signal? uv-async?
+          uv-prepare?
           uv-handle-open? uv-handle-closing? uv-handle-state
           uv-handle-loop
           uv-send-buffer-size uv-send-buffer-size!
           uv-recv-buffer-size uv-recv-buffer-size!
+          uv-fileno
           uv-close!)
   (import (rnrs)
           (libuv private conditions)
           (libuv private handles)
           (libuv private native)
-          (only (libuv private c-types) c-int?))
+          (only (libuv private c-types) c-int?)
+          (only (libuv private constants) sizeof-uv-os-fd-t))
 
   ;; uv-handle? : object -> boolean
   ;; uv-timer? : object -> boolean
@@ -43,6 +46,7 @@
   ;; uv-process? : object -> boolean
   ;; uv-signal? : object -> boolean
   ;; uv-async? : object -> boolean
+  ;; uv-prepare? : object -> boolean
   (define (uv-tcp? handle)
     (and (uv-handle? handle) (eq? (handle-kind handle) 'tcp)))
 
@@ -57,6 +61,9 @@
 
   (define (uv-async? handle)
     (and (uv-handle? handle) (eq? (handle-kind handle) 'async)))
+
+  (define (uv-prepare? handle)
+    (and (uv-handle? handle) (eq? (handle-kind handle) 'prepare)))
 
   ;; require-socket-handle : object symbol -> uv-handle
   ;; Buffer-size operations support TCP and pipes on Unix, but only TCP on
@@ -125,6 +132,40 @@
     (get-buffer-size! uv-recv-buffer-size-native handle 'uv-recv-buffer-size))
   (define (uv-recv-buffer-size! handle n)
     (set-buffer-size! uv-recv-buffer-size-native handle n 'uv-recv-buffer-size!))
+
+  ;; uv-fileno : uv-handle -> exact-nonnegative-integer
+  ;; The OS descriptor behind HANDLE: on Unix its file descriptor, on
+  ;; Windows its HANDLE, a socket's SOCKET, as an integer. libuv answers for
+  ;; every kind: EBADF for a handle that has no descriptor yet (a TCP handle
+  ;; before its bind or connect, a pipe never opened), EINVAL for a kind
+  ;; that never has one (a timer). The descriptor stays libuv's: it is
+  ;; closed when the handle closes, and the number can then name another
+  ;; file.
+  ;;
+  ;; One interrupt-free step checks again that this thread owns the loop and
+  ;; that the handle is open, and allocates the cell libuv writes, calls
+  ;; libuv, reads the cell and frees it. So no engine can split the call
+  ;; from those checks, or drop it holding the cell
+  ;; (tests/test-handle-steps.sps).
+  (define (uv-fileno handle)
+    (require-open-handle handle 'uv-fileno)
+    (let* ((size (sizeof-uv-os-fd-t))
+           (answer
+            (one-step
+             (let ((ptr (owned-handle-ptr handle)))
+               (if (refused? ptr)
+                   ptr
+                   (let ((cell (alloc-block size)))
+                     (if (zero? cell)
+                         'no-memory
+                         (let ((answer
+                                (let ((rc (uv-fileno-native ptr cell)))
+                                  (if (eqv? rc 0) (c-descriptor-ref cell size) rc))))
+                           (free-block! cell)
+                           answer))))))))
+      (if (and (integer? answer) (exact? answer) (>= answer 0))
+          answer
+          (raise (step-refusal answer 'uv-fileno handle)))))
 
   ;; uv-close! : uv-handle [procedure] -> unspecified
   ;; Idempotent and asynchronous. The first callback wins; memory is released

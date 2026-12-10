@@ -12,6 +12,7 @@
       ("callbacks.md"     . "Callbacks")
       ("threads.md"       . "Threads")
       ("timers.md"        . "Timers")
+      ("prepare.md"       . "Prepare handles")
       ("tcp.md"           . "TCP and streams")
       ("flow-control.md"  . "Flow control")
       ("processes.md"     . "Processes and pipes")

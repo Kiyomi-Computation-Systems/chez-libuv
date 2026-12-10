@@ -5,6 +5,57 @@ All notable changes to this project are documented here. This project follows
 
 ## Unreleased
 
+### Added
+
+- **`uv-fileno` returns the OS descriptor behind a handle**, binding
+  libuv's `uv_fileno`. It is exported from `(libuv)` and `(libuv handle)`.
+  A program can now ask the kernel about a socket libuv owns, such as
+  whether a listener still accepts (`SO_ACCEPTCONN`), from its own foreign
+  call.
+  - It answers an exact nonnegative integer: the file descriptor on Unix,
+    and on Windows the `HANDLE` (a socket's `SOCKET`). The shim reports
+    the width the C compiler gave `uv_os_fd_t`, and the cell libuv writes
+    is read at that width.
+  - It takes any handle, and libuv answers for the kind: `&uv-errno-error`
+    with errno `'EBADF` for a handle with no descriptor yet (a TCP handle
+    before its bind or connect), and `'EINVAL` for a kind that never has
+    one (a timer).
+  - A closing or closed handle raises `&uv-handle-closed`, and another
+    thread's loop `&uv-wrong-thread`, as for every handle verb. The check
+    and the call are one interrupt-free step.
+  - The shim gains the constant `SIZEOF_UV_OS_FD_T`, so a shim built from
+    older sources is refused at load with `&uv-constant-unavailable`.
+    Rebuild it with the library.
+- **Prepare handles**, binding libuv's `uv_prepare_t`: a callback run
+  once on every turn of the loop, just before the loop waits for I/O.
+  `(libuv prepare)` exports `make-uv-prepare`, `uv-prepare-start!` and
+  `uv-prepare-stop!`, `(libuv handle)` exports `uv-prepare?`, and
+  `(libuv)` exports all four.
+  - A prepare handle is a handle like a timer: `uv-close!`, the handle
+    predicates, loop-thread affinity, the guarded callback seam and
+    teardown all apply. The callback receives the handle.
+  - `(uv-prepare-start! prepare on-prepare every)` calls on each
+    `every`-th turn, counted from the start. The shim counts the turns,
+    and a turn that calls nothing never enters Scheme: it allocated 0
+    bytes, and its time was within the noise of a turn with no prepare
+    handle (under 15 ns), over a million turns. `every` is an exact
+    integer from 1 to 2^32 − 1, and 1 when left out.
+  - A start on a started handle changes nothing and keeps its callback,
+    its `every` and its count, and a stop of a stopped handle does
+    nothing, as libuv's do.
+  - A started handle keeps its loop alive, and does not keep the loop
+    from sleeping. The library binds neither `uv_ref` nor `uv_unref`:
+    stop the handle to let the loop end.
+  - One call allocates what a timer's firing does, about 400 bytes on
+    Chez 10.4.1, nearly all of it the seam's guard, and took 230 ns on
+    x86-64 Linux over a million turns. `tests/test-callback-alloc.sps`
+    holds the bytes.
+  - The shim gains the constants `UV_PREPARE` and
+    `SIZEOF_CHEZ_UV_PREPARE_STRIDE`, a debug counter, and libuv's prepare
+    callback (`chez_uv_prepare_cb`), which counts turns in the handle's
+    own block.
+  - See `docs/prepare.md`.
+
 ### Changed
 
 - **A release's package leaves out the repository's own records.**

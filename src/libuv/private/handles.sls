@@ -41,6 +41,9 @@
           %make-uv-signal-record uv-signal-record?
           signal-on-signal set-signal-on-signal!
           signal-mode set-signal-mode!
+          %make-uv-prepare-record uv-prepare-record?
+          prepare-on-prepare set-prepare-on-prepare!
+          prepare-stride prepare-block-size
           %make-uv-async-record uv-async-record?
           async-on-wake set-async-on-wake!
           async-fence make-send-fence with-send-fence valid-pointer?
@@ -93,7 +96,7 @@
                 uv-loop-stop uv-close-native free! stack-headroom
                 count-timer-free! count-tcp-free!
                 count-pipe-free! count-process-free!
-                count-signal-free! count-async-free!
+                count-signal-free! count-async-free! count-prepare-free!
                 count-write-req-free! count-connect-req-free!
                 count-read-buffer-new! count-read-buffer-free!
                 count-loop-new! uv-loop-size
@@ -103,7 +106,8 @@
                 uv-walk-native
                 current-thread-id
                 dispatcher-names install-callback-dispatchers!)
-          (only (libuv private constants) uv-eof sizeof-uv-buf-t errno-symbol->value))
+          (only (libuv private constants) uv-eof sizeof-uv-buf-t errno-symbol->value
+                sizeof-prepare-stride))
 
   ;; A unique sentinel is required because R6RS permits (raise #f).
   (define no-pending (list 'no-pending))
@@ -404,6 +408,20 @@
      (lambda (pargs->new)
        (lambda (ptr loop) ((pargs->new ptr 'signal loop) #f #f)))))
 
+  ;; on-prepare runs on the loop thread, on the turns the handle's stride
+  ;; does not skip, while the handle is started; whether it is started
+  ;; remains native. stride is the address of the shim's stride, in the
+  ;; block prepare-block-size allocated, alive as long as the handle is
+  ;; open.
+  (define-record-type (uv-prepare-record %make-uv-prepare-record uv-prepare-record?)
+    (parent uv-handle-record)
+    (fields (mutable on-prepare prepare-on-prepare set-prepare-on-prepare!)
+            (immutable stride prepare-stride))
+    (protocol
+     (lambda (pargs->new)
+       (lambda (ptr loop handle-size)
+         ((pargs->new ptr 'prepare loop) #f (+ ptr (descriptor-offset handle-size)))))))
+
   ;; on-wake runs on the loop thread when a coalesced uv_async_send lands.
   ;; fence is the handle's send fence; see with-send-fence. The caller makes
   ;; it, with make-send-fence: make-uv-async makes the record inside an
@@ -556,7 +574,7 @@
   (define (valid-pointer? ptr)
     (and (integer? ptr) (exact? ptr) (positive? ptr)))
 
-  (define handle-kinds '(timer tcp pipe process signal async))
+  (define handle-kinds '(timer tcp pipe process signal async prepare))
 
   (define dns-request-kinds '(getaddrinfo-req getnameinfo-req))
 
@@ -1027,6 +1045,12 @@
   (define (stream-block-size handle-size)
     (+ (descriptor-offset handle-size) (sizeof-uv-buf-t)))
 
+  ;; prepare-block-size : exact-positive-integer -> exact-positive-integer
+  ;; The bytes to allocate for a prepare handle whose libuv handle is
+  ;; HANDLE-SIZE: the handle, then the shim's stride.
+  (define (prepare-block-size handle-size)
+    (+ (descriptor-offset handle-size) (sizeof-prepare-stride)))
+
   ;; attach-stream-descriptor! : uv-stream uptr -> unspecified
   ;; Points the data of STREAM's handle, at PTR, at its descriptor, for the
   ;; stream's whole life: the one write of data in src/
@@ -1185,6 +1209,7 @@
       ((process) (count-process-free!))
       ((signal)  (count-signal-free!))
       ((async)   (count-async-free!))
+      ((prepare) (count-prepare-free!))
       (else #f)))
 
   ;; discard-failed-handle! : uv-handle -> unspecified
@@ -1418,6 +1443,7 @@
              (seam exit)
              (seam walk)
              (seam signal)
-             (seam async)))
+             (seam async)
+             (seam prepare)))
       (install-close-handle! real-close-handle!)
       'wired)))

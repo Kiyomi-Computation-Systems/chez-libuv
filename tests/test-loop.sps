@@ -2,7 +2,7 @@
 ;;; SRFI-64 suite for (libuv loop) and the registry core of
 ;;; (libuv private handles): loop operations, the registry as GC root, the
 ;;; store-and-reraise callback error policy, the debug counters, and the
-;;; thirteen callback dispatcher slots.
+;;; fourteen callback dispatcher slots.
 ;;;
 ;;; This suite is NOT pure: (libuv loop) reaches (libuv private native),
 ;;; which loads libuv and the shim at library instantiation. It must never
@@ -471,10 +471,10 @@
 (uv-loop-close! wt-loop)
 (uv-loop-close! ut-loop)
 
-;; --- the thirteen callback dispatcher slots and the close hook ----------
+;; --- the fourteen callback dispatcher slots and the close hook ----------
 ;; Both are process-global and install-once, and both are already filled
 ;; before this suite's first line runs: (libuv private handles) installs the
-;; thirteen dispatchers and the real close-handle! in its own library body,
+;; fourteen dispatchers and the real close-handle! in its own library body,
 ;; and this suite imports it. So what is assertable HERE is the installed
 ;; state and the refusal of a second install.
 ;;
@@ -483,9 +483,9 @@
 ;; whose import chain never reaches handles.sls and whose process therefore
 ;; still has empty slots. Those rows live there because no other suite can
 ;; see the uninstalled behaviour at all.
-(test-equal "dispatcher-names names the thirteen callback types that cross into Scheme"
+(test-equal "dispatcher-names names the fourteen callback types that cross into Scheme"
   '(read connection write-done close timer shutdown connect
-    getaddrinfo getnameinfo exit walk signal async)
+    getaddrinfo getnameinfo exit walk signal async prepare)
   dispatcher-names)
 
 (test-equal "importing (libuv private handles) has already installed the dispatchers"

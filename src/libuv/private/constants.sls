@@ -14,7 +14,7 @@
           sizeof-uv-write-t sizeof-uv-connect-t sizeof-uv-shutdown-t
           sizeof-uv-buf-t sizeof-sockaddr-in sizeof-sockaddr-storage
           sizeof-uv-getaddrinfo-t sizeof-uv-getnameinfo-t
-          sizeof-addrinfo sizeof-sockaddr-in6
+          sizeof-addrinfo sizeof-sockaddr-in6 sizeof-uv-os-fd-t
 
           offsetof-uv-buf-t-base offsetof-uv-buf-t-len
           offsetof-sockaddr-in-sin-port offsetof-sockaddr-in-sin-family
@@ -31,6 +31,7 @@
           ni-numerichost ni-numericserv ni-namereqd ni-dgram
 
           uv-process-type uv-named-pipe-type uv-signal-type uv-async-type
+          uv-prepare-type sizeof-prepare-stride
           sizeof-uv-process-options-t
           offsetof-uv-process-options-t-exit-cb
           offsetof-uv-process-options-t-file
@@ -76,7 +77,7 @@
       SIZEOF_UV_WRITE_T SIZEOF_UV_CONNECT_T SIZEOF_UV_SHUTDOWN_T
       SIZEOF_UV_GETADDRINFO_T SIZEOF_UV_GETNAMEINFO_T
       SIZEOF_UV_BUF_T SIZEOF_SOCKADDR_IN SIZEOF_SOCKADDR_STORAGE
-      SIZEOF_ADDRINFO SIZEOF_SOCKADDR_IN6
+      SIZEOF_ADDRINFO SIZEOF_SOCKADDR_IN6 SIZEOF_UV_OS_FD_T
       OFFSETOF_UV_BUF_T_BASE OFFSETOF_UV_BUF_T_LEN
       OFFSETOF_SOCKADDR_IN_SIN_PORT OFFSETOF_SOCKADDR_IN_SIN_FAMILY
       OFFSETOF_ADDRINFO_AI_FLAGS OFFSETOF_ADDRINFO_AI_FAMILY
@@ -109,7 +110,7 @@
       UV_READABLE_PIPE UV_WRITABLE_PIPE
       SIGTERM SIGKILL SIGINT SIGHUP SIGQUIT
       SIGUSR1 SIGUSR2 SIGCONT SIGSTOP
-      UV_SIGNAL UV_ASYNC))
+      UV_SIGNAL UV_ASYNC UV_PREPARE SIZEOF_CHEZ_UV_PREPARE_STRIDE))
 
   (define unknown-errno-symbol 'UV_UNKNOWN)
 
@@ -236,6 +237,8 @@
   (define (sizeof-uv-getnameinfo-t) (snapshot-ref 'SIZEOF_UV_GETNAMEINFO_T))
   (define (sizeof-addrinfo)         (snapshot-ref 'SIZEOF_ADDRINFO))
   (define (sizeof-sockaddr-in6)     (snapshot-ref 'SIZEOF_SOCKADDR_IN6))
+  ;; uv_os_fd_t, what uv_fileno writes: an int on Unix, a HANDLE on Windows.
+  (define (sizeof-uv-os-fd-t)       (snapshot-ref 'SIZEOF_UV_OS_FD_T))
 
   (define (offsetof-uv-buf-t-base) (snapshot-ref 'OFFSETOF_UV_BUF_T_BASE))
   (define (offsetof-uv-buf-t-len)  (snapshot-ref 'OFFSETOF_UV_BUF_T_LEN))
@@ -294,6 +297,11 @@
   (define (uv-named-pipe-type) (snapshot-ref 'UV_NAMED_PIPE))
 
   (define (uv-signal-type) (snapshot-ref 'UV_SIGNAL))
+  (define (uv-prepare-type) (snapshot-ref 'UV_PREPARE))
+  ;; The shim's stride, which follows libuv's handle in a prepare handle's
+  ;; block.
+  (define (sizeof-prepare-stride)
+    (snapshot-ref 'SIZEOF_CHEZ_UV_PREPARE_STRIDE))
   (define (uv-async-type)  (snapshot-ref 'UV_ASYNC))
 
   (define (sizeof-uv-process-options-t) (snapshot-ref 'SIZEOF_UV_PROCESS_OPTIONS_T))

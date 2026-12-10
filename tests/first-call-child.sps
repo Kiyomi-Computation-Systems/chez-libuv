@@ -86,6 +86,7 @@
         (shape uv-send-buffer-size! 'x 4096)
         (shape uv-recv-buffer-size 'x)
         (shape uv-recv-buffer-size! 'x 4096)
+        (shape uv-fileno 'x)
         (shape uv-timer-start! 'x cb 1 0)
         (shape uv-timer-stop! 'x)
         (shape uv-timer-again! 'x)
@@ -120,6 +121,8 @@
         (shape uv-signal-start! 'x 'sigint cb)
         (shape uv-signal-start-oneshot! 'x 'sigint cb)
         (shape uv-signal-stop! 'x)
+        (shape uv-prepare-start! 'x cb)
+        (shape uv-prepare-stop! 'x)
         (shape uv-async-send! 'x)))
 
 ;; The verbs that take a loop and load before they check it. They run last,
@@ -129,6 +132,7 @@
         (shape make-uv-tcp 'x)
         (shape make-uv-pipe 'x)
         (shape make-uv-signal 'x)
+        (shape make-uv-prepare 'x)
         (shape make-uv-async 'x cb)
         (shape uv-spawn! 'x "/bin/sh" '("sh") cb)))
 

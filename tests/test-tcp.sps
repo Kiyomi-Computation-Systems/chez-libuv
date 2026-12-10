@@ -2290,7 +2290,7 @@
 ;; MSG_PEEK is 2 on Darwin, Linux and the BSDs. A flag that drained the queue
 ;; would hand the close an empty one, which the precondition row reads.
 (define msg-peek 2)
-(define uv-fileno
+(define raw-fileno
   (and (foreign-entry? "uv_fileno")
        (foreign-procedure "uv_fileno" (uptr u8*) int)))
 (define c-recv
@@ -2302,11 +2302,11 @@
                       (if (message-condition? e) (condition-message e) e)
                       (if (irritants-condition? e) (condition-irritants e) '()))))
     (cond ((not (uv-handle-open? tcp)) (list 'handle (uv-handle-state tcp)))
-          ((not uv-fileno) '(uv_fileno unavailable))
+          ((not raw-fileno) '(uv_fileno unavailable))
           ((not c-recv) '(recv unavailable))
           (else
            (let* ((fd-box (make-bytevector 8 0))
-                  (rc (uv-fileno (handle-ptr tcp) fd-box)))
+                  (rc (raw-fileno (handle-ptr tcp) fd-box)))
              (if (not (zero? rc))
                  (list 'uv_fileno rc)
                  (let ((got (c-recv (bytevector-s32-native-ref fd-box 0)
