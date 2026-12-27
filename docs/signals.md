@@ -1,8 +1,8 @@
 # Signals
 
 A signal handle watches for one signal sent to your process, such as
-`SIGTERM` or `SIGHUP`, and calls your procedure when it arrives. libuv
-catches the signal; your procedure runs later, inside `uv-run`, on the
+`SIGTERM` or `SIGHUP`, and calls your procedure when the signal arrives.
+libuv catches the signal. Your procedure runs later, inside `uv-run`, on the
 loop's thread, like any other callback.
 
 To *send* a signal, use `uv-kill!` or `uv-process-kill!`
@@ -10,8 +10,8 @@ To *send* a signal, use `uv-kill!` or `uv-process-kill!`
 
 ## A first watcher
 
-This program watches `SIGUSR1`, sends it to itself three times, and closes
-the watcher after the third.
+This program watches `SIGUSR1`, sends `SIGUSR1` to itself three times, and
+closes the watcher after the third signal.
 
 ```scheme
 (import (rnrs) (libuv))
@@ -33,7 +33,7 @@ the watcher after the third.
 (uv-loop-teardown! loop)
 ```
 
-It prints:
+The program prints:
 
 ```
 (got sigusr1 1)
@@ -41,12 +41,12 @@ It prints:
 (got sigusr1 3)
 ```
 
-The first signal was sent before `uv-run` started. It waited, and was
-delivered once the loop ran.
+The first signal was sent before `uv-run` started. The signal waited, and was
+delivered when the loop ran.
 
-## The verbs
+## The procedures
 
-| Verb | What it does |
+| Procedure | What it does |
 |:--|:--|
 | [`make-uv-signal`](reference.md#make-uv-signal-procedure) | `(make-uv-signal loop)`: a new watcher, not yet watching |
 | [`uv-signal-start!`](reference.md#uv-signal-start-procedure) | `(uv-signal-start! watcher signal on-signal)`: call `on-signal` on every delivery |
@@ -59,25 +59,28 @@ delivered once the loop ran.
 You can watch `sigterm`, `sigint`, `sighup`, `sigquit`, `sigusr1`,
 `sigusr2` and `sigcont`.
 
-- `sigkill` and `sigstop` are refused with `&uv-invalid-argument`, reason
+- `sigkill` and `sigstop` raise `&uv-invalid-argument`, reason
   `'signal-unwatchable`. The kernel does not let any process catch them.
-- `0` can be sent but not watched: reason `'signal-unknown`.
-- Any other symbol is refused with `'signal-unknown`.
+- You can send `0`, but you cannot watch it. Watching `0` raises the same
+  condition, reason `'signal-unknown`.
+- Any other symbol also raises it, reason `'signal-unknown`.
 
 ## Stop is not close
 
-Neither a delivery nor `uv-signal-stop!` closes the handle. A one-shot
-watcher that has fired is stopped, but still open. Close every watcher with
-`uv-close!` when you are done with it.
+A delivery does not close the handle, and `uv-signal-stop!` does not close it
+either. A one-shot watcher that has fired is stopped, but still open. Close
+every watcher with `uv-close!` when you have finished with it.
 
-Once you have called `uv-close!`, a signal still waiting to be delivered
-is dropped: the binding never calls the handler of a closing watcher.
+After you have called `uv-close!`, a signal that is still waiting to be
+delivered is dropped. The binding never calls the handler of a closing
+watcher.
 
 ## One shot
 
-A one-shot watcher fires once and stops itself. The first start verb you
-use fixes a watcher's mode **for its whole life**: after a one-shot start,
-`uv-signal-start!` is refused, and the other way round. To change mode,
+A one-shot watcher fires once and then stops itself. The first start
+procedure that you use sets a watcher's mode **for its whole life**. After a
+one-shot start, `uv-signal-start!` raises `&uv-invalid-argument`. After an
+`uv-signal-start!`, `uv-signal-start-oneshot!` raises it. To change the mode,
 close the watcher and make a new one.
 
 ```scheme
@@ -116,7 +119,7 @@ close the watcher and make a new one.
 (uv-loop-teardown! loop)
 ```
 
-It prints:
+The program prints:
 
 ```
 (once sigusr2)
@@ -128,19 +131,19 @@ signal-unknown
 signal-unknown
 ```
 
-> ⚠️ Rearming a one-shot watcher from inside its own callback does
-> nothing. libuv stops the watcher after the callback returns, which undoes
-> the new start, so the next signal is not caught by it. Rearm it later,
-> from another callback or after `uv-run` returns, as the example above
-> does.
+> ⚠️ Starting a one-shot watcher again from inside its own callback has no
+> effect. libuv stops the watcher after the callback returns, and this cancels
+> the new start. The watcher therefore does not catch the next signal. Start
+> the watcher again later, from another callback or after `uv-run` returns, as
+> the example above does.
 
 ## Graceful shutdown
 
-The usual reason to watch a signal is to shut down cleanly. Watch
-`SIGTERM` once. When it comes, stop taking new work, let the work in hand
-finish, and close up. A second `SIGTERM` then kills the process, because
-after a one-shot fires the signal's handling goes back to the system
-default.
+The usual reason to watch a signal is to shut down cleanly. Watch `SIGTERM`
+once. When `SIGTERM` arrives, stop accepting new work, let the current work
+finish, and close your handles. A second `SIGTERM` then kills the process,
+because the signal's handling returns to the system default after a one-shot
+watcher fires.
 
 ```scheme
 (import (rnrs) (libuv))
@@ -172,55 +175,57 @@ default.
 (display (list 'worked (> ticks 0))) (newline)
 ```
 
-It prints:
+The program prints:
 
 ```
 draining
 (worked #t)
 ```
 
-In a server, the handler would close the listening socket and start a
-timer that bounds the drain.
+In a server, the handler would close the listening socket and start a timer
+that limits how long the current work may take to finish.
 
 ## What a handler may do
 
-A handler is an ordinary callback. It does not run inside the operating
-system's signal handler, so the usual limits of signal handlers do not
-apply. It may do what any callback may:
+A handler is an ordinary callback. The handler does not run inside the
+operating system's signal handler, so the usual limits of signal handlers do
+not apply. A handler may do anything that any callback may do:
 
-- call any verb on its loop, as the first example sends another signal;
-- close handles, its own watcher included;
+- call any procedure on its loop, as the first example does when it sends
+  another signal;
+- close handles, including its own watcher;
 - stop the run with `uv-stop!`;
-- raise. The run stops, and `uv-run` raises the condition again, wrapped
-  in `&uv-callback-error` ([errors](errors.md)).
+- raise a condition. The run stops, and `uv-run` raises the condition again,
+  wrapped in `&uv-callback-error` ([errors](errors.md)).
 
-The rules every callback follows are on the [callbacks](callbacks.md) page.
+The [callbacks](callbacks.md) page describes the rules that every callback
+follows.
 
 ## SIGINT and Chez
 
 > ⚠️ Watching `sigint` takes `SIGINT` away from Chez. While the watcher is
-> armed, Ctrl-C goes to your handler, and Chez's own keyboard interrupt
-> never fires. This applies to handlers installed with Chez's
-> `register-signal-handler` too.
+> started, Ctrl-C calls your handler, and Chez's own keyboard interrupt never
+> fires. This also applies to handlers installed with Chez's
+> `register-signal-handler`.
 
-> ⚠️ Once the watcher stops, or a one-shot fires, `SIGINT` is **not** given
-> back to Chez. Its handling becomes the system default, so the next
-> `SIGINT` ends the process. The same holds for every signal: stopping the
-> last watcher of a signal leaves the default.
+> ⚠️ When the watcher stops, or a one-shot watcher fires, `SIGINT` is **not**
+> returned to Chez. The handling of `SIGINT` becomes the system default, so
+> the next `SIGINT` ends the process. The same is true for every signal:
+> stopping the last watcher of a signal leaves the system default.
 
-This is libuv's behaviour, and the binding passes it on rather than hide
-it. A program that watched `SIGINT`, stopped, and sent itself `SIGINT`
-again was killed: its shell reported exit status 130.
+This is libuv's behaviour, and the binding does not hide it. One program
+watched `SIGINT`, stopped watching, and sent itself `SIGINT` again. The signal
+killed the program, and its shell reported exit status 130.
 
 ## Threads
 
-Make, start, stop and close a watcher on its loop's thread.
-`make-uv-signal` and the start and stop verbs raise `&uv-wrong-thread` from
-any other thread. `uv-close!` does not check, but belongs on the loop's
-thread all the same ([threads](threads.md)).
+Make, start, stop and close a watcher on its loop's thread. From any other
+thread, `make-uv-signal` and the start and stop procedures raise
+`&uv-wrong-thread`. `uv-close!` does not check the thread, but you must still
+call it on the loop's thread ([threads](threads.md)).
 
 ## Read next
 
 - [Processes and pipes](processes.md): sending signals with `uv-kill!`.
 - [Callbacks](callbacks.md): what any callback may do.
-- [Errors](errors.md): the conditions these verbs raise.
+- [Errors](errors.md): the conditions that these procedures raise.
