@@ -257,8 +257,8 @@ and chez-libuv cannot load. Akku 1.1.1 and later also accept
 `akku install --yes`.
 
 Run `akku install` again after you upgrade libuv, and after you move the
-project, because `config.sls` contains absolute paths. The libuv that the hook
-found can disappear in two ways:
+project, because `config.sls` contains absolute paths. For example, the libuv that
+the hook found can disappear in these ways:
 
 - Homebrew's libuv path contains the libuv version
   (`/opt/homebrew/Cellar/libuv/1.52.1/lib`).
