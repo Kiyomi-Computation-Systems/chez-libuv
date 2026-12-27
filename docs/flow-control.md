@@ -1,13 +1,14 @@
 # Flow control
 
-Flow control is keeping memory in check when data arrives faster than you
+Flow control means limiting memory use when data arrives faster than you
 can handle it, or when you write faster than the peer reads. chez-libuv
-has no policy of its own for this. It gives you the switches and the
-gauges, and this page shows how to use them.
+has no policy for flow control. It provides the procedures that control
+the flow and the procedures that measure it. This page shows how to use
+them.
 
-The main switch is on the read side: stop reading when you are busy, and
-start again when you are ready. The kernel holds what arrives in between,
-and the peer slows down.
+The main control is on the read side: stop reading when you are busy, and
+start again when you are ready. The kernel holds the data that arrives in
+between, and the peer slows down.
 
 ```scheme
 (import (rnrs) (libuv))
@@ -55,41 +56,44 @@ and the peer slows down.
 (newline)
 ```
 
-It prints:
+The program prints:
 
 ```
 (received 1048576 paused-at-least-64-times #t)
 ```
 
-All 1 MiB arrived, in pieces of at most 16 KiB, with a pause after each.
+All 1 MiB arrived, in pieces of at most 16 KiB, with a pause after each
+piece.
 
 ## Three buffers with confusable names
 
-Each connection has three buffers. They are independent: setting one does
-not change the others. In particular, setting the kernel's receive buffer
-(`SO_RCVBUF`) does not resize chez-libuv's read buffer, or the other way
-round.
+Each connection has three buffers. The buffers are independent: setting
+one does not change the others. In particular, setting the kernel's receive
+buffer (`SO_RCVBUF`) does not resize chez-libuv's read buffer. Setting
+chez-libuv's read buffer does not resize the kernel's receive buffer.
 
 | Buffer                 | Set by                                 | Freed by                    | Typical size                              |
 |:-----------------------|:---------------------------------------|:----------------------------|:------------------------------------------|
-| chez-libuv read buffer | the first `uv-read-start!`, for good   | the stream's close          | 64 KiB by default                         |
+| chez-libuv read buffer | the first `uv-read-start!`, permanently | the stream's close         | 64 KiB by default                         |
 | kernel send buffer     | `uv-send-buffer-size!`                 | the kernel, at socket close | tens of KB, tunable                       |
 | kernel receive buffer  | `uv-recv-buffer-size!`                 | the kernel, at socket close | a ceiling, autotuned; see below           |
 
 ## The read buffer
 
 Every stream that reads has one buffer that libuv reads into. Each
-delivery is then copied out of it into a fresh bytevector for your
+delivery is then copied out of the buffer into a new bytevector for your
 `on-data`.
 
-1. **The first `uv-read-start!` makes it.** Its optional fifth argument is
-   the size in bytes. Leave it out and you get 65536, libuv's own
-   suggestion.
-2. **The size is fixed from then on.** A later `uv-read-start!` with a
-   different size raises `&uv-invalid-argument`, reason
-   `buffer-size-fixed`. One with the same size, or with no size, is always
-   accepted. That keeps `uv-read-stop!` then `uv-read-start!` cheap.
-3. **The close frees it.** Not stopping, not EOF: only the close.
+1. **The first `uv-read-start!` makes the buffer.** The optional fifth
+   argument is the size in bytes. If you omit it, the size is 65536, which
+   is the size that libuv itself suggests.
+2. **The size is fixed after that.** A later `uv-read-start!` with a
+   different size raises `&uv-invalid-argument` with reason
+   `buffer-size-fixed`. A later `uv-read-start!` with the same size, or
+   with no size, is always accepted. For this reason, calling
+   `uv-read-stop!` and then `uv-read-start!` is cheap.
+3. **The close frees the buffer.** Stopping does not free it, and EOF does
+   not free it. Only the close does.
 
 ```scheme
 (import (rnrs) (libuv))
@@ -126,7 +130,7 @@ delivery is then copied out of it into a fresh bytevector for your
 (uv-loop-teardown! loop)
 ```
 
-It prints:
+The program prints:
 
 ```
 accepted
@@ -134,17 +138,17 @@ accepted
 buffer-size-fixed
 ```
 
-> ⚠️ The read buffer is committed the moment `uv-read-start!` runs,
-> whether or not a byte ever arrives, and it stays until the stream
-> closes. A stream that never closes keeps its buffer for good.
+> ⚠️ The read buffer is committed as soon as `uv-read-start!` runs, whether
+> or not a byte ever arrives. The buffer stays until the stream closes. A
+> stream that never closes keeps its buffer permanently.
 
 ### Choosing its size
 
-The size is a trade, not a recommendation. These numbers were measured on
-Debian bookworm (aarch64). The figures belong to that host, but the shape
-holds elsewhere.
+The size is a trade-off, not a recommendation. These numbers were measured
+on Debian bookworm (aarch64). The exact numbers belong to that machine, but
+the pattern is the same on other machines.
 
-**Memory grows with the size, linearly.** This is the cost that clearly
+**Memory grows linearly with the size.** Memory is the cost that clearly
 differs:
 
 | Buffer size | 200 connections | Extrapolated to 10,000 |
@@ -153,94 +157,98 @@ differs:
 | 16384       | ~3.1 MiB        | ~160 MiB               |
 | 65536       | ~12.4 MiB       | ~625 MiB               |
 
-**The costs of a small buffer are small.** Moving 16 MiB through one
-socket:
+**The costs of a small buffer are small.** These results are for moving
+16 MiB through one socket:
 
-- A 4 KiB buffer gave 16 times as many `on-data` calls as a 64 KiB one,
-  as you would expect.
-- Garbage collection stayed at two or three collections at every size,
-  each under a millisecond.
+- A 4 KiB buffer caused 16 times as many `on-data` calls as a 64 KiB
+  buffer, as you would expect.
+- Garbage collection stayed at two or three collections at every size. Each
+  collection took less than a millisecond.
 - The 16 MiB drained in a median of 13.6 ms at 4096, 10.0 ms at 16384 and
-  8.6 ms at 65536. So 4 KiB took about 1.6 times as long as 64 KiB, about
-  1.3 µs per extra delivery.
+  8.6 ms at 65536. A 4 KiB buffer therefore took about 1.6 times as long as
+  a 64 KiB buffer, which is about 1.3 µs per extra delivery.
 
-The total bytes allocated do not change with the size: each delivery
-allocates exactly as many bytes as arrived. Only the number of
-bytevectors changes.
+The total number of bytes allocated does not change with the size, because
+each delivery allocates exactly as many bytes as arrived. Only the number
+of bytevectors changes.
 
-**Two limits on those numbers.**
+**These numbers have two limits.**
 
-- The measurement threw every delivery away. A copying collector charges
-  for what *survives*, so a program that **keeps** deliveries across
-  reads, as any protocol reassembler holding fragments does, was not
-  measured. That is where a cost from the number of objects would first
-  show.
-- The buffer only sets the delivery size for reads that fill it. With
-  small messages, what arrives sets the size, and the buffer does not
-  change the object count at all.
+- The measurement discarded every delivery. The cost of a copying
+  collector depends on the data that *survives*. A program that **keeps**
+  deliveries across reads was not measured. Any protocol reassembler that
+  holds fragments is such a program. If the number of objects has a cost,
+  that cost would first appear in such a program.
+- The buffer sets the delivery size only for reads that fill the buffer.
+  With small messages, the data that arrives sets the delivery size, and
+  the buffer does not change the object count at all.
 
 **In practice:**
 
-- Many connections carrying small messages: a smaller buffer is close to
-  free, and the saving is linear. 4096 or 16384 are reasonable there.
-- Bulk transfer: keep 64 KiB. The memory is spread over far fewer
-  connections, and the per-delivery time shows.
-- If you keep deliveries across reads, treat the question as open.
+- For many connections that carry small messages, a smaller buffer costs
+  almost nothing, and the memory saving is linear. 4096 or 16384 are
+  reasonable sizes there.
+- For bulk transfer, keep 64 KiB. The memory is spread over far fewer
+  connections, and the time per delivery is noticeable.
+- If you keep deliveries across reads, these numbers do not tell you which
+  size is best.
 
-The default stays 65536 whatever the traffic. Choose a smaller size per
+The default stays 65536 for all traffic. Choose a smaller size for each
 stream, at its first `uv-read-start!`.
 
 ## Pausing reads
 
-[`uv-read-stop!`](reference.md#uv-read-stop-procedure) is your
-backpressure. It keeps the stream's callbacks and buffer, so the next
-[`uv-read-start!`](reference.md#uv-read-start-procedure) can leave out the
-size. Stopping a stream that is already stopped does nothing.
+[`uv-read-stop!`](reference.md#uv-read-stop-procedure) is how you apply
+backpressure. `uv-read-stop!` keeps the stream's callbacks and buffer, so
+the next [`uv-read-start!`](reference.md#uv-read-start-procedure) can omit
+the size. Stopping a stream that is already stopped does nothing.
 
-There is one trap. A delivery already on its way can still reach
-`on-data` after the stream began to close. `uv-read-stop!`, like every
-stream verb, refuses a stream that is not open, so a stop made from that
-late `on-data` raises. Guard it:
+There is one problem to avoid. A delivery that is already on its way can
+still reach `on-data` after the stream began to close. `uv-read-stop!`,
+like every stream procedure, raises a condition when the stream is not
+open. A call to `uv-read-stop!` from that late `on-data` therefore raises.
+Check the stream before the call:
 
 ```scheme
 (when (uv-handle-open? stream)
   (uv-read-stop! stream))
 ```
 
-The example at the top of the page does this, and also checks before it
-starts reading again.
+The example at the top of the page does this. It also makes the same check
+before it starts reading again.
 
-> ⚠️ While you are not reading, the kernel keeps accepting the peer's
-> bytes into its receive buffer. With data pushed and never read, the
-> kernel charged about 530 KiB per connection on the measured host, and
-> in principle the charge has no bound. Pausing is for a while, not for
-> good: a peer you will not read from again should be closed.
+> ⚠️ While you are not reading, the kernel continues to accept the peer's
+> bytes into its receive buffer. When data was sent and never read, the
+> kernel charged about 530 KiB per connection on the measured machine. In
+> principle the charge has no limit. Pause reading temporarily, not
+> permanently. If you will not read from a peer again, you should close the
+> connection.
 
 ## Bounding write memory
 
-Every `uv-write!` takes a block of foreign memory: its request plus a copy
-of its payload. The block is held until the write completes. Nothing
-limits how many you queue, so a fast writer and a slow peer pile up
-memory.
+Every `uv-write!` takes a block of foreign memory, which contains its
+request and a copy of its payload. The block is held until the write
+completes. Nothing limits how many writes you queue, so memory use grows
+when the writer is fast and the peer is slow.
 
-> ⚠️ Queued writes are unbounded. A program that writes to a slow peer
-> without counting what is in flight can grow its memory without limit.
+> ⚠️ Queued writes have no limit. If a program writes to a slow peer and
+> does not count the writes in flight, its memory can grow without limit.
 
-Two facts make bytes alone a poor bound:
+A limit on bytes alone does not work well, for two reasons:
 
-- **A zero-length write still takes a full request block**, while adding
-  no payload bytes.
+- **A zero-length write still takes a full request block**, but adds no
+  payload bytes.
 - **A `uv-write*!` is one request**, with one completion. Its payload is
   the sum of its segments.
 
-So to bound write memory, count both:
+To limit write memory, count both of these:
 
 1. **Payload bytes in flight**, and
 2. **Writes in flight.**
 
-Add to each only **after** `uv-write!` returns. A write that fails at the
-call raises, gets no completion callback, and queued nothing. Subtract
-from both in the matching `on-complete`.
+Add to each count only **after** `uv-write!` returns. A write that fails at
+the call raises a condition, gets no completion callback, and has queued
+nothing. Subtract from both counts in the matching `on-complete`.
 
 This writer never has more than 256 KiB or 8 writes in flight:
 
@@ -302,7 +310,7 @@ This writer never has more than 256 KiB or 8 writes in flight:
 (display (list 'received received 'peak-in-flight peak-bytes)) (newline)
 ```
 
-It prints:
+The program prints:
 
 ```
 (received 6553600 peak-in-flight 262144)
@@ -311,13 +319,14 @@ It prints:
 ## The write queue gauge
 
 [`uv-stream-write-queue-size`](reference.md#uv-stream-write-queue-size-procedure)
-answers how many bytes of queued writes libuv is holding for a stream.
-It allocates nothing, so you can call it as often as you like.
+returns how many bytes of queued writes libuv is holding for a stream. The
+procedure allocates nothing, so you can call it as often as you like.
 
-It is libuv's own counter, not chez-libuv's, and its meaning depends on
-the platform. On Linux and macOS it counts bytes not yet handed to the
-kernel. After a write *fails*, it deliberately stays above 0, so that you
-stop writing instead of retrying blind.
+The value is libuv's own counter, not a chez-libuv counter, and its meaning
+depends on the platform. On Linux and macOS it counts the bytes that libuv
+has not yet passed to the kernel. After a write *fails*, the counter
+deliberately stays above 0. This tells you to stop writing, instead of
+retrying without knowing about the failure.
 
 This program writes 16 MiB to a peer that never reads:
 
@@ -331,37 +340,38 @@ This program writes 16 MiB to a peer that never reads:
 (newline)
 ```
 
-It prints, before closing the stream:
+Before it closes the stream, the program prints:
 
 ```
 (before 0)
 (queued-after-write #t)
 ```
 
-Treat the gauge as **a congestion signal**:
+Treat the value as **a congestion signal**:
 
-- It is not a memory gauge. The two counts above are what bound memory.
-- It is not a portable measure of what the kernel holds. A threshold
-  needs tuning for your platform and your traffic.
-- It is not a health check. A write's `on-complete` status is the answer
-  to "is this stream healthy".
+- The value does not measure memory. The two counts above are what limits
+  memory.
+- The value is not a portable measure of what the kernel holds. You need to
+  tune any threshold for your platform and your traffic.
+- The value is not a health check. To learn whether a stream is healthy,
+  use the status that a write's `on-complete` receives.
 
 ## Kernel buffers
 
 The kernel keeps its own send and receive buffers for each socket. Four
-verbs read and set them, in bytes:
+procedures read and set the sizes of these buffers, in bytes:
 
 - [`uv-send-buffer-size`](reference.md#uv-send-buffer-size-procedure)
-  and `uv-send-buffer-size!` for `SO_SNDBUF`;
+  and `uv-send-buffer-size!` for `SO_SNDBUF`
 - [`uv-recv-buffer-size`](reference.md#uv-recv-buffer-size-procedure)
-  and `uv-recv-buffer-size!` for `SO_RCVBUF`.
+  and `uv-recv-buffer-size!` for `SO_RCVBUF`
 
-They take a TCP handle or a pipe; anything else is refused with
-`not-a-socket-handle`. The handle needs a socket, so bind or connect it
-first: on a fresh TCP handle they raise an `&uv-errno-error` whose errno
-is `EBADF`. A size must be a positive
-exact integer below 2^31, or it is refused with
-`buffer-size-out-of-range`.
+These procedures take a TCP handle or a pipe. For any other handle they
+raise `&uv-invalid-argument` with reason `not-a-socket-handle`. The handle
+needs a socket, so bind or connect the handle first. On a new TCP handle
+the procedures raise an `&uv-errno-error` whose errno is `EBADF`. A size
+must be a positive exact integer below 2^31. For any other size, the call
+raises `&uv-invalid-argument` with reason `buffer-size-out-of-range`.
 
 ```scheme
 (import (rnrs) (libuv))
@@ -388,7 +398,7 @@ exact integer below 2^31, or it is refused with
 (uv-loop-teardown! loop)
 ```
 
-On one Linux host it printed:
+On one Linux machine the program printed:
 
 ```
 (send 16384 recv 131072)
@@ -399,11 +409,13 @@ not-a-socket-handle
 
 ### A setter only asks
 
-A setter's argument is a request, not an assignment. The kernel is free
-to change it. Linux first caps the size you ask for at the
-`net.core.wmem_max` or `net.core.rmem_max` sysctl, then doubles it, and
-raises the result to a minimum. So the answer can be twice the cap. That
-is why asking for 262144 above read back as 524288.
+The argument of a setter is a request, not an assignment. The kernel is
+free to change the size. Linux first limits the size that you ask for to
+the `net.core.wmem_max` or `net.core.rmem_max` sysctl. Linux then doubles
+the size, and increases the result to a minimum if the result is too small.
+The size that the getter returns can therefore be twice the sysctl limit.
+The doubling is why the program above asked for 262144 and read back
+524288.
 
 ```scheme
 (import (rnrs) (libuv))
@@ -419,7 +431,8 @@ is why asking for 262144 above read back as 524288.
 (uv-loop-teardown! loop)
 ```
 
-On one Linux host, with `net.core.wmem_max` at 4194304, it printed:
+On one Linux machine, with `net.core.wmem_max` at 4194304, the program
+printed:
 
 ```
 (asked 1 got 4608)
@@ -428,14 +441,15 @@ On one Linux host, with `net.core.wmem_max` at 4194304, it printed:
 (asked 16777216 got 8388608)
 ```
 
-It is not a broken binding: read the getter's answer as the kernel's
-decision.
+This is not a fault in the binding. The value that the getter returns is
+the kernel's decision.
 
 ### The receive buffer is a ceiling
 
-`SO_RCVBUF` is the most the kernel will hold for a socket, not memory it
-has already charged. The difference matters. Measured on Debian bookworm
-(aarch64, libuv 1.52.1), per connection:
+`SO_RCVBUF` is the most memory that the kernel will hold for a socket. It
+is not memory that the kernel has already charged. The difference matters.
+These values were measured on Debian bookworm (aarch64, libuv 1.52.1), per
+connection:
 
 | What                                            | Bytes          | Against a 64 KiB read buffer   |
 |:------------------------------------------------|:---------------|:-------------------------------|
@@ -443,20 +457,22 @@ has already charged. The difference matters. Measured on Debian bookworm
 | kernel memory charged, connection idle          | ~11–15 KiB     | ~0.2×: five times smaller      |
 | kernel memory charged, data pushed, never read  | ~530 KiB       | ~8×, and unbounded in principle |
 
-So the receive buffer is close to free at rest. It becomes the largest
-cost exactly when you stop reading. What decides which case you are in is
-how you handle backpressure, not how many connections you have.
+The receive buffer therefore costs almost nothing while the connection is
+idle. It becomes the largest cost exactly when you stop reading. The way
+you handle backpressure decides which case applies to you. The number of
+connections does not decide it.
 
-The chez-libuv read buffer is the other way round. At rest it is the
-larger of the two, by about five times: 65536 bytes committed at the
-first `uv-read-start!` and kept until close.
+The chez-libuv read buffer behaves in the opposite way. On an idle
+connection, the read buffer is the larger of the two, by about five times.
+Its 65536 bytes are committed at the first `uv-read-start!` and kept until
+close.
 
 The kernel's default receive size (`tcp_rmem[1]`) was 131072 on the
-measured host. A commonly quoted 87 KB is an older default. Both are
-sysctl settings, so measure on the kernel you deploy to.
+measured machine. A commonly quoted value of 87 KB is an older default.
+Both are sysctl settings, so measure on the kernel that you deploy to.
 
 ## Read next
 
-- [tcp.md](tcp.md): the stream verbs themselves.
-- [callbacks.md](callbacks.md): what happens when a callback raises.
-- [errors.md](errors.md): the conditions these verbs raise.
+- [TCP and streams](tcp.md): the stream procedures themselves.
+- [Callbacks](callbacks.md): what happens when a callback raises.
+- [Errors](errors.md): the conditions that these procedures raise.

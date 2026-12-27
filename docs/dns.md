@@ -1,8 +1,8 @@
 # DNS
 
 DNS turns a host name into addresses, and an address back into a name.
-chez-libuv asks the host's own resolver, without blocking the loop, and
-hands the answer to your callback.
+chez-libuv asks the machine's own resolver, without blocking the loop, and
+passes the answer to your callback.
 
 ```scheme
 (import (rnrs) (libuv))
@@ -29,15 +29,15 @@ hands the answer to your callback.
 (uv-loop-teardown! loop)
 ```
 
-On a host whose `localhost` is `127.0.0.1`, it prints:
+On a machine where `localhost` is `127.0.0.1`, the program prints:
 
 ```
 (inet stream tcp 127.0.0.1 8080 #f)
 ```
 
-That is the whole scope: whatever the host's resolver does, done
-asynchronously. There is no DNS client of its own, no record types and
-no caching.
+chez-libuv does only this: it runs the machine's resolver asynchronously, and
+the resolver decides the results. chez-libuv has no DNS client of its own, no
+record types and no caching.
 
 ## Looking up a name
 
@@ -56,21 +56,20 @@ no caching.
 
 `node` and `service` cannot both be `#f`.
 
-[`uv-getaddrinfo!`](reference.md#uv-getaddrinfo-procedure) returns at
-once, with a request record. Later, inside `uv-run`, `on-complete` is
-called:
+[`uv-getaddrinfo!`](reference.md#uv-getaddrinfo-procedure) returns a request
+record immediately. Later, inside `uv-run`, `on-complete` is called:
 
-- **On success**, `err` is `#f` and `results` is a fresh list of
-  `uv-addrinfo` records, in the order the resolver gave them.
+- **On success**, `err` is `#f` and `results` is a new list of
+  `uv-addrinfo` records, in the order in which the resolver returned them.
 - **On failure**, `err` is a condition and `results` is `'()`.
 
-A success can still answer `'()`. Only IPv4 and IPv6 entries become
-records; any other family is skipped.
+`results` can also be `'()` on success. Only IPv4 and IPv6 entries become
+records. Entries of any other family are skipped.
 
 ### Resolve then connect
 
-`uv-tcp-connect!` takes an address, not a name. So a client resolves
-first and connects in the callback:
+`uv-tcp-connect!` takes an address, not a name. A client therefore resolves
+the name first, and connects in the callback:
 
 ```scheme
 (import (rnrs) (libuv))
@@ -104,21 +103,21 @@ first and connects in the callback:
 (uv-loop-teardown! loop)
 ```
 
-It prints:
+The program prints:
 
 ```
 (connected-to 127.0.0.1 #t)
 ```
 
-The `(family . inet)` hint matters here. The server listens on IPv4
-only, and on some hosts `localhost` answers `::1` first.
+The `(family . inet)` hint is important here. The server listens on IPv4
+only, and on some machines the first result for `localhost` is `::1`.
 
 ## The addrinfo records
 
-Each result is a `uv-addrinfo` record. It is plain data, copied out of
-the resolver's answer, so you can keep it as long as you like.
+Each result is a `uv-addrinfo` record. The record is plain data, copied out
+of the resolver's answer, so you can keep it as long as you like.
 
-| Accessor                                                                    | Answers                                                         |
+| Accessor                                                                    | Returns                                                         |
 |:----------------------------------------------------------------------------|:----------------------------------------------------------------|
 | [`uv-addrinfo-family`](reference.md#uv-addrinfo-family-accessor)            | `inet` or `inet6`                                               |
 | [`uv-addrinfo-socktype`](reference.md#uv-addrinfo-socktype-accessor)        | `stream`, `dgram` or `raw`, or the raw integer for another type |
@@ -129,15 +128,15 @@ the resolver's answer, so you can keep it as long as you like.
 
 `uv-addrinfo?` is the type predicate.
 
-**IPv6 scope IDs are dropped.** A link-local result reads `"fe80::1"`,
-with its zone silently missing, even when the name you looked up named
-one. No verb here gets the zone back for you: keep it from your own
-input if you need it.
+**IPv6 scope IDs are dropped.** The address of a link-local result is, for
+example, `"fe80::1"`. The zone is missing, and nothing reports this, even when
+the name you looked up included a zone. No procedure in this library can
+recover the zone for you. If you need the zone, keep it from your own input.
 
 The constructor,
 [`make-uv-addrinfo`](reference.md#make-uv-addrinfo-record-constructor),
-is public. Its arguments are the six fields in the order above. It is
-there so a test can hand your code a result without a real lookup:
+is public. Its arguments are the six fields in the order above. With this
+constructor, a test can pass a result to your code without a real lookup:
 
 ```scheme
 (define fake (make-uv-addrinfo 'inet 'stream 'tcp "10.0.0.1" 443 #f))
@@ -145,7 +144,7 @@ there so a test can hand your code a result without a real lookup:
 (newline)
 ```
 
-It prints:
+The program prints:
 
 ```
 (#t 10.0.0.1 443)
@@ -153,7 +152,7 @@ It prints:
 
 ## Hints
 
-Hints narrow the answer. They are an alist, and every key and value
+Hints narrow the answer. The hints are an alist, and every key and value
 comes from a fixed set:
 
 | Key        | Values                                                     |
@@ -165,11 +164,11 @@ comes from a fixed set:
 
 For example, `'((family . inet6) (socktype . stream) (flags . (canonname)))`.
 
-**No hints answers one entry per address and socket type.** Leaving hints
-out, or passing `#f` or `'()`, gives the resolver no hints at all. Its
-default is typically one entry for each address times each socket type:
-`stream`, `dgram`, and on Linux `raw` too. `'((socktype . stream))` is the
-short way to get one entry per address.
+**Without hints, the answer has one entry per address and socket type.** If
+you omit the hints, or pass `#f` or `'()`, the resolver receives no hints. The
+resolver's default is typically one entry for each combination of address and
+socket type. The socket types are `stream`, `dgram`, and on Linux also `raw`.
+`'((socktype . stream))` is the short way to get one entry per address.
 
 ```scheme
 (import (rnrs) (libuv))
@@ -190,7 +189,7 @@ short way to get one entry per address.
 (uv-loop-teardown! loop)
 ```
 
-On Linux it printed:
+On Linux the program printed:
 
 ```
 stream only: ((127.0.0.1 stream))
@@ -212,7 +211,7 @@ The `canonname` flag puts the host's canonical name on the first result:
     (newline)))
 ```
 
-It printed:
+The program printed:
 
 ```
 ((127.0.0.1 8080 localhost))
@@ -220,12 +219,12 @@ It printed:
 
 ## Errors
 
-A failed lookup reaches `on-complete` as an ordinary `&uv-errno-error`.
-Its errno is a resolver symbol such as `EAI_NONAME`, `EAI_AGAIN` or
-`EAI_CANCELED`. There are no condition types of DNS's own.
+A failed lookup passes an ordinary `&uv-errno-error` to `on-complete`. The
+errno of the condition is a resolver symbol such as `EAI_NONAME`, `EAI_AGAIN`
+or `EAI_CANCELED`. There are no condition types that are specific to DNS.
 
-Arguments that are wrong to begin with are refused at the call instead,
-with `&uv-invalid-argument` and a reason.
+If an argument is invalid from the start, the call itself raises
+`&uv-invalid-argument` with a reason instead.
 
 ```scheme
 (import (rnrs) (libuv))
@@ -251,7 +250,7 @@ with `&uv-invalid-argument` and a reason.
 (uv-loop-teardown! loop)
 ```
 
-It prints:
+The program prints:
 
 ```
 (#t EAI_NONAME ())
@@ -261,10 +260,11 @@ unknown-hint-key
 not-a-cancellable-request
 ```
 
-Others you may meet: `duplicate-hint-key`, `unknown-hint-socktype`,
-`unknown-hint-protocol`, `unknown-hint-flag`, `hints-not-an-alist`, and
-`node-contains-nul` or `service-contains-nul` (C would read a string only
-up to its first NUL). [errors.md](errors.md) covers the condition types.
+Other reasons that you may see are `duplicate-hint-key`,
+`unknown-hint-socktype`, `unknown-hint-protocol`, `unknown-hint-flag`,
+`hints-not-an-alist`, and `node-contains-nul` or `service-contains-nul` (C
+would read a string only up to its first NUL). [Errors](errors.md) describes
+the condition types.
 
 ## Reverse lookup
 
@@ -273,10 +273,10 @@ up to its first NUL). [errors.md](errors.md) covers the condition types.
 (uv-getnameinfo! loop ip port flags on-complete)
 ```
 
-[`uv-getnameinfo!`](reference.md#uv-getnameinfo-procedure) asks for the
-name of an address and port. `on-complete` gets three arguments:
-`err host service`. On success both are strings; on failure, including a
-cancel, both are `#f`.
+[`uv-getnameinfo!`](reference.md#uv-getnameinfo-procedure) looks up the name
+of an address and port. `on-complete` receives three arguments:
+`err host service`. On success, both `host` and `service` are strings. On
+failure, including a cancel, both are `#f`.
 
 `flags` is a list of `numeric-host`, `numeric-serv`, `name-required` and
 `dgram`.
@@ -298,19 +298,19 @@ cancel, both are `#f`.
 (uv-loop-teardown! loop)
 ```
 
-On a host whose `127.0.0.1` is `localhost`, it printed:
+On a machine where `127.0.0.1` is `localhost`, the program printed:
 
 ```
 (#f 127.0.0.1 80)
 (#f localhost 22)
 ```
 
-`ip` is an address literal, read once at the start of the call, exactly
-as `uv-tcp-bind!` reads it
-([tcp.md](tcp.md#addresses-are-read-once)). The host it answers is the
-system resolver's own rendering. When the `ip` you pass names a
-link-local zone, as in `"fe80::1%lo"`, macOS and glibc keep that zone in
-the host they answer.
+`ip` is an address literal. `uv-getnameinfo!` reads `ip` once, at the start of
+the call, exactly as `uv-tcp-bind!` reads its address
+([TCP and streams](tcp.md#addresses-are-read-once)). The system resolver
+decides the form of the `host` string that your callback receives. When the
+`ip` that you pass contains a link-local zone, as in `"fe80::1%lo"`, macOS and
+glibc keep that zone in the `host` string.
 
 ## Cancelling a lookup
 
@@ -321,21 +321,21 @@ the host they answer.
 [`uv-cancel!`](reference.md#uv-cancel-procedure) takes the request that
 `uv-getaddrinfo!` or `uv-getnameinfo!` returned.
 [`uv-dns-request?`](reference.md#uv-dns-request-predicate) tells you
-whether something is one.
+whether a value is such a request.
 
-A cancel is best effort:
+A cancel is not guaranteed to succeed. `uv-cancel!` returns one of two values:
 
-- **`#t`** means the lookup was still waiting its turn, and the cancel
-  won. The callback **still runs**, with errno `EAI_CANCELED` (and `'()`
-  results, or `#f` host and service).
-- **`#f`** means it was too late: the lookup was already running or done.
-  The real result is, or was, delivered as usual.
+- **`#t`** means that the lookup was still waiting to start, and the cancel
+  succeeded. The callback **still runs**, with errno `EAI_CANCELED` (and
+  `'()` results, or `#f` host and service).
+- **`#f`** means that the cancel was too late: the lookup was already running
+  or finished. The real result is, or was, delivered as usual.
 
-Either way the callback runs at most once. There is one case where it
-does not run at all: if turning a successful answer into records raises,
-the request is freed without calling your callback, and the loop stores
-that error and stops, as it does when a callback raises
-([callbacks.md](callbacks.md)).
+In both cases the callback runs at most once. There is one case in which the
+callback does not run at all. If a condition is raised while a successful
+answer is turned into records, the request is freed without calling your
+callback. The loop then stores that condition and stops, as it does when a
+callback raises a condition ([Callbacks](callbacks.md)).
 
 ```scheme
 (import (rnrs) (libuv))
@@ -363,7 +363,7 @@ that error and stops, as it does when a callback raises
 (uv-loop-teardown! loop)
 ```
 
-It printed:
+The program printed:
 
 ```
 (dns-request? #t)
@@ -374,23 +374,23 @@ It printed:
 
 ## Where the work runs
 
-DNS is the one feature here that uses libuv's thread pool. The resolver
-calls run on libuv's worker threads, in plain C: no Scheme code ever runs
-off the loop's thread. The answers come back to the loop's thread like
-every other callback.
+DNS is the only feature of this library that uses libuv's thread pool. The
+resolver calls run on libuv's worker threads, in plain C. No Scheme code ever
+runs on a thread other than the loop's thread. The answers return to the
+loop's thread like every other callback.
 
-- The pool's size is set by the `UV_THREADPOOL_SIZE` environment
-  variable. libuv reads it once, the first time the pool is used.
+- The `UV_THREADPOOL_SIZE` environment variable sets the size of the pool.
+  libuv reads the variable once, the first time the pool is used.
 - Call `uv-getaddrinfo!`, `uv-getnameinfo!` and `uv-cancel!` on the
-  loop's own thread. From any other thread they raise `&uv-wrong-thread`
-  ([threads.md](threads.md)).
+  loop's own thread. From any other thread, these procedures raise
+  `&uv-wrong-thread` ([Threads](threads.md)).
 
 ## Teardown cancels then waits
 
 [`uv-loop-teardown!`](reference.md#uv-loop-teardown-procedure) tries to
-cancel the loop's lookups still in flight, then waits for every one of
-their callbacks before it returns. Each gets `EAI_CANCELED` if the cancel
-won, or its real result if the work was already running.
+cancel the loop's unfinished lookups, and then waits for the callback of every
+one of them before it returns. Each callback receives `EAI_CANCELED` if the
+cancel succeeded, or the real result if the lookup was already running.
 
 ```scheme
 (import (rnrs) (libuv))
@@ -407,47 +407,50 @@ won, or its real result if the work was already running.
 (display (list 'callback-ran (not (eq? answer 'not-yet)))) (newline)
 ```
 
-It prints:
+The program prints:
 
 ```
 (callback-ran #t)
 ```
 
-> ⚠️ A lookup already running in a worker cannot be interrupted. The
-> teardown waits it out, for as long as the operating system's resolver
-> takes, up to its own timeout. A slow or unreachable DNS server can hold
-> up your teardown for that long.
+> ⚠️ A lookup that is already running in a worker cannot be interrupted. The
+> teardown waits until the lookup finishes. The wait lasts as long as the
+> operating system's resolver takes, up to the resolver's own timeout. A slow
+> or unreachable DNS server can delay your teardown for that long.
 
 ## Arguments are read once
 
 `uv-getaddrinfo!` copies `node`, `service` and `hints` at the start of the
-call, checking each as it copies, and builds the request from the copies.
-Nothing you change afterwards reaches libuv.
+call. The procedure checks each argument as it copies it, and builds the
+request from the copies. Nothing that you change afterwards reaches libuv.
 
-The copies are not one snapshot, though. If an engine's timer handler, or
-another thread, changes both `node` and `service` during the call, the
-request can see the change in one and not the other. Another thread can
-even be caught halfway through one string. If that matters to you, do
-not change the arguments while the call runs.
+However, the copies are not one snapshot. If an engine's timer handler, or
+another thread, changes both `node` and `service` during the call, the request
+can contain the change to one of them and not the change to the other. If
+another thread is changing a string, the copy can even contain only part of
+that change. If this matters to you, do not change the arguments while the
+call runs.
 
 `uv-getnameinfo!` reads its flag list once, as `uv-write*!` reads its
-segment list ([tcp.md](tcp.md#writing-several-pieces-at-once)). A list
-changed once during the read is used as it was, or as the change left
-it, or refused. A list changed more than once can be read as a mix of
-its versions.
+segment list ([TCP and streams](tcp.md#writing-several-pieces-in-one-call)). If
+the list is changed once during the read, the call uses the list from before
+the change or from after the change, or raises `&uv-invalid-argument`. If the
+list is changed more than once, the call can read a mix of its versions.
 
 ## Engines
 
-An engine can pause any of the four verbs part way, as it can a stream
-verb ([tcp.md](tcp.md#engines-and-stream-verbs)). A lookup resumed after
-its loop was torn down raises `&uv-handle-closed`, and one resumed after
-its loop moved to another thread raises `&uv-wrong-thread`. A cancel
-resumed after its request completed answers `#f`. A lookup whose engine
-is never resumed leaves nothing behind: either it had not begun, or
-libuv holds its request, and the loop's teardown sees it complete.
+An engine can pause any of the four procedures before it finishes, as it can
+pause a stream procedure
+([TCP and streams](tcp.md#engines-and-stream-procedures)). A lookup that is resumed
+after its loop was torn down raises `&uv-handle-closed`. A lookup that is
+resumed after its loop moved to another thread raises `&uv-wrong-thread`. A
+cancel that is resumed after its request completed returns `#f`. A lookup
+whose engine is never resumed leaves nothing behind. Either the lookup had not
+begun, or libuv holds its request. In the second case, the request completes
+by the end of the loop's teardown.
 
 ## Read next
 
-- [tcp.md](tcp.md): connecting to the address you resolved.
-- [loops.md](loops.md): running and tearing down the loop.
-- [errors.md](errors.md): `&uv-errno-error` and its errno symbols.
+- [TCP and streams](tcp.md): connecting to the address you resolved.
+- [The event loop](loops.md): running and tearing down the loop.
+- [Errors](errors.md): `&uv-errno-error` and its errno symbols.

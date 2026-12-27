@@ -1,8 +1,8 @@
 # Threads
 
 Each loop belongs to one thread at a time. Only that thread may use the
-loop and its handles. Other threads reach it one way: they wake it with
-an async handle, and the loop's own thread does the work.
+loop and its handles. Other threads can reach the loop in only one way: they
+wake it with an async handle, and the loop's own thread does the work.
 
 ```scheme
 (import (chezscheme) (libuv))
@@ -35,7 +35,7 @@ an async handle, and the loop's own thread does the work.
 (uv-loop-teardown! loop)
 ```
 
-It prints:
+The program prints:
 
 ```
 the timer fired on the loop thread
@@ -50,97 +50,101 @@ The library needs a threaded Chez, which is Chez's default build
 
 A loop's owner is:
 
-1. the thread that made it, until
-2. another thread runs it with `uv-run`, or tears it down with
+1. the thread that made the loop, until
+2. another thread runs the loop with `uv-run`, or tears it down with
    `uv-loop-teardown!`. That thread is the owner from then on, even after
    `uv-run` returns.
 
-A close with `uv-loop-close!` does not change the owner, and neither does
-a call that is refused.
+A close with `uv-loop-close!` does not change the owner. A call that raises
+without starting its work on the loop does not change the owner either.
 
-Why one thread? libuv's loop is not thread-safe. Its structures are
-changed without locks, so two threads using one loop at once would
-corrupt it.
+A loop belongs to one thread because libuv's loop is not thread-safe. libuv
+changes the loop's structures without locks, so two threads that use one loop
+at the same time would corrupt it.
 
 While the owner waits inside `uv-run`, other Scheme threads keep running.
-They allocate and collect garbage freely: a waiting loop does not hold up
-the collector.
+They allocate and collect garbage freely, because a waiting loop does not
+delay the collector.
 
-## Hand a loop to another thread
+## Move a loop to another thread
 
 You can build a loop on one thread and run it on another, as the example
 above does:
 
 1. Make the loop and its handles on the first thread.
-2. Stop using the loop there.
-3. Start the other thread, and have it call `uv-run`. From that call on,
-   it owns the loop.
+2. Stop using the loop on that thread.
+3. Start the other thread, and make it call `uv-run`. From that call on,
+   the other thread owns the loop.
 
-> ⚠️ **Hand a loop over only once its builder is done with it.** The
-> thread check cannot see a call made on the old thread while the new
-> thread is entering `uv-run`. Such a call can corrupt the loop.
+> ⚠️ **Move a loop to another thread only after the first thread has stopped
+> using it.** The thread check cannot detect a call made on the old thread
+> while the new thread is entering `uv-run`. Such a call can corrupt the
+> loop.
 
 ## The wrong thread
 
-Most verbs check the thread before they touch anything. Called from a
-thread that does not own the loop, they raise
+Most procedures check the thread before they touch anything. When you call
+them from a thread that does not own the loop, they raise
 [`&uv-wrong-thread`](reference.md#uv-wrong-thread-condition-type) and
-change nothing. These are checked:
+change nothing. These procedures are checked:
 
-- every verb on an open handle (writes, reads, timer starts and the
-  rest), except `uv-close!` and `uv-async-send!`;
-- every verb that makes something on a loop: the handle constructors,
-  `uv-accept!`, `uv-spawn!`, `uv-getaddrinfo!` and `uv-getnameinfo!`;
-- `uv-cancel!` and `uv-update-time!`.
+- every procedure that acts on an open handle (writes, reads, timer starts
+  and so on), except `uv-close!` and `uv-async-send!`
+- every procedure that makes something on a loop: the handle constructors,
+  `uv-accept!`, `uv-spawn!`, `uv-getaddrinfo!` and `uv-getnameinfo!`
+- `uv-cancel!` and `uv-update-time!`
 
 The condition has three fields:
 
 | Field      | Accessor                   | What it holds                      |
 |:-----------|:---------------------------|:-----------------------------------|
-| `who`      | `uv-wrong-thread-who`      | the verb that refused              |
+| `who`      | `uv-wrong-thread-who`      | the procedure that raised          |
 | `expected` | `uv-wrong-thread-expected` | the id of the thread that owned the loop |
 | `actual`   | `uv-wrong-thread-actual`   | the id of the calling thread       |
 
 `expected` and `actual` always differ.
 
-The check covers every verb on an open handle except `uv-close!`, every
-verb that makes something on a loop (the handle constructors, `uv-accept!`,
-`uv-spawn!`, `uv-getaddrinfo!` and `uv-getnameinfo!`), `uv-cancel!` and
-`uv-update-time!`. The rest are not checked:
+The check covers every procedure that acts on an open handle except
+`uv-close!`, every procedure that makes something on a loop (the handle
+constructors, `uv-accept!`, `uv-spawn!`, `uv-getaddrinfo!` and
+`uv-getnameinfo!`), `uv-cancel!` and `uv-update-time!`. The other procedures are not checked:
 
-- `uv-close!`;
-- the loop verbs `uv-stop!`, `uv-loop-close!`, `uv-now`, `uv-loop-alive?`,
-  `uv-loop-open?`, `uv-loop-live-handles` and `uv-loop-deferred-errors`.
+- `uv-close!`
+- the loop procedures `uv-stop!`, `uv-loop-close!`, `uv-now`,
+  `uv-loop-alive?`, `uv-loop-open?`, `uv-loop-live-handles` and
+  `uv-loop-deferred-errors`
 
-They belong to the loop's thread all the same. (`uv-run` and
-`uv-loop-teardown!` are not checked either: called from another thread,
-they take the loop over.)
+These unchecked procedures still belong to the loop's thread. (`uv-run` and
+`uv-loop-teardown!` are not checked either. When another thread calls one of
+them, that thread becomes the loop's owner.)
 
-> ⚠️ **Call unchecked verbs only from the loop's thread.** Nothing stops
-> `uv-close!` or `uv-stop!` from running on another thread, and there
-> they race the loop's own thread on structures that have no lock. To
-> stop or close something from another thread, wake the loop instead
+> ⚠️ **Call unchecked procedures only from the loop's thread.** Nothing stops
+> `uv-close!` or `uv-stop!` from running on another thread. There, they race
+> with the loop's own thread on structures that have no lock. To stop or
+> close something from another thread, wake the loop instead
 > ([below](#wake-a-loop-from-another-thread)).
 
-The same holds inside an engine. A checked verb whose engine is suspended
-while the loop is handed to another thread raises `&uv-wrong-thread` when
-it is resumed. An unchecked verb does not: it carries on, on the wrong
+The same rule applies inside an engine. An engine can be suspended inside a
+checked procedure while the loop moves to another thread. When the engine is
+resumed, the checked procedure raises `&uv-wrong-thread`. An unchecked
+procedure does not raise it. The unchecked procedure continues, on the wrong
 thread.
 
-> ⚠️ **Do not hand a loop on while an engine is suspended inside
-> `uv-close!`** on one of its handles. Resumed, it closes the handle from
-> a thread that does not own the loop.
+> ⚠️ **Do not move a loop to another thread while an engine is suspended
+> inside `uv-close!`** on one of the loop's handles. When that engine is
+> resumed, `uv-close!` closes the handle from a thread that does not own the
+> loop.
 
 ## One call inside a loop at a time
 
 `uv-run`, `uv-loop-close!` and `uv-loop-teardown!` each claim the loop
-before they call libuv, and give the claim back when they are done. While
-one call holds it, the others are refused with
-[`&uv-invalid-argument`](reference.md#uv-invalid-argument-condition-type),
-reason `'loop-running`, from any thread. A refused call changes nothing,
-not even the owner.
+before they call libuv, and release the claim when they are done. While
+one call holds the claim, the others raise
+[`&uv-invalid-argument`](reference.md#uv-invalid-argument-condition-type)
+with reason `'loop-running`, from any thread. A call that raises this
+condition changes nothing, not even the owner.
 
-A callback is inside a run, so it meets the same refusal:
+A callback is inside a run, so these calls raise the same condition there:
 
 ```scheme
 (define (reason thunk)
@@ -159,67 +163,70 @@ A callback is inside a run, so it meets the same refusal:
 (uv-run loop 'default)
 ```
 
-It prints:
+The program prints:
 
 ```
 (run loop-running close loop-running teardown loop-running)
 ```
 
-So the loop's callbacks never run on two threads at once. Running one loop
-from two threads is still a bug in the caller, but the second call is
-refused by name instead of corrupting anything.
+The loop's callbacks therefore never run on two threads at the same time.
+Running one loop from two threads is still a bug in the caller, but the
+second call raises a named condition instead of corrupting anything.
 
 A teardown claims the loop separately for each of its steps: starting the
-closes, each run of its drain, and closing the loop. Another call can get
-in between steps. Then:
+closes, each run that drains the loop, and closing the loop. Another call can
+claim the loop between two steps. In that case:
 
-- a teardown that finds the loop already closed just returns;
-- one that finds it claimed is refused with `'loop-running`, with its
-  handles already closing. Call it again later to finish.
+- A teardown that finds the loop already closed returns and does nothing
+  more.
+- A teardown that finds the loop claimed raises `&uv-invalid-argument` with
+  reason `'loop-running`. The loop's handles are already closing. Call the
+  teardown again later to finish.
 
 ## Wake a loop from another thread
 
-An async handle is how another thread asks the loop's thread to do
-something.
+With an async handle, another thread asks the loop's thread to do something.
 
 - [`make-uv-async`](reference.md#make-uv-async-procedure) `(loop on-wake)`
-  makes one. Call it on the loop's thread.
+  makes an async handle. Call it on the loop's thread.
 - [`uv-async-send!`](reference.md#uv-async-send-procedure) `(async)` wakes
-  the loop. It is the one verb you may call from **any** thread.
+  the loop. It is the one procedure that you may call from **any** thread.
 - When the loop wakes, it calls `on-wake` on the loop's thread, with the
   async handle.
 
-**Sends coalesce.** Several sends can produce one `on-wake`. So do not
-pass work in the send. Keep your own queue, and have `on-wake` empty it.
-It may find the queue empty, too.
+**Sends coalesce.** Several sends can produce one call of `on-wake`, so do
+not use the sends themselves to pass work. Keep your own queue, and make
+`on-wake` empty the queue. `on-wake` may also find the queue empty.
 
-**A send that races a close is refused.** A send either finishes before a
-close begins, or raises
+**A send made after a close has begun raises a condition.** A send either
+finishes before a close begins, or raises
 [`&uv-handle-closed`](reference.md#uv-handle-closed-condition-type)
-without touching the handle. That holds from any thread, and inside
+without touching the handle. This is true from any thread, and inside
 engines.
 
-> ⚠️ **A close drops wakes still pending.** Once `uv-close!` has started
-> on an async handle, `on-wake` never runs again, even for a send made
-> before the close. Items you queued for it are lost unless you drain the
-> queue once more yourself after closing.
+> ⚠️ **A close drops wakes that are still pending.** After `uv-close!` has
+> started on an async handle, `on-wake` never runs again, even for a send
+> made before the close. Items that you queued for `on-wake` are lost unless
+> you empty the queue once more yourself after closing.
 
 > ⚠️ **An open async handle keeps `uv-run 'default` from returning.**
-> There is no way to exempt it. Close it when you are done, or the run
-> never ends.
+> You cannot exempt an async handle from this rule. Close the handle when you
+> are done with it, or the run never ends.
 
-A refused send tells the sender only that its wake was not sent. To know
-exactly which items will be handled, follow these steps:
+When a send raises `&uv-handle-closed`, the sender knows only that its wake
+was not sent. To know exactly which items will be handled, follow these
+steps:
 
-1. Keep a mutex of your own, a queue, and an "open" flag.
-2. A sender takes the mutex, checks the flag, and only if it is set,
-   queues its item and sends. A sender that finds the flag clear knows its
-   item was not queued.
+1. Keep your own mutex, a queue, and an "open" flag.
+2. A sender takes the mutex and checks the flag. Only if the flag is set, the
+   sender queues its item and sends. A sender that finds the flag clear knows
+   that its item was not queued.
 3. `on-wake` takes the mutex to empty the queue, then handles the items.
 4. To shut down, the loop's thread clears the flag under the mutex, then
    closes the async handle, then empties the queue one last time.
 
-Every item queued is then handled. Here a worker thread sends five items:
+Every item that was queued is then handled. In this example a worker thread
+sends five items:
 
 ```scheme
 (import (chezscheme) (libuv))
@@ -272,25 +279,25 @@ Every item queued is then handled. Here a worker thread sends five items:
 (uv-loop-teardown! loop)
 ```
 
-It prints:
+The program prints:
 
 ```
 (handled (1 2 3 4 5) late-submit #f)
 ```
 
-Closing the async handle from `on-wake` is also what ended the run. The
-same pattern stops a loop from another thread: send a wake, and have
-`on-wake` close what keeps the loop running, or call `uv-stop!`.
+The run ended because `on-wake` closed the async handle. You can use the same
+pattern to stop a loop from another thread. Send a wake, and make `on-wake`
+close what keeps the loop running, or call `uv-stop!`.
 
-`uv-async-send!` holds its handle's lock only around one native call,
-with interrupts disabled. So you may call it with interrupts disabled, or
-from a collect-request handler. Sends to one handle from several threads
-take turns on that lock.
+`uv-async-send!` holds its handle's lock only during one native call,
+with interrupts disabled. You may therefore call `uv-async-send!` with
+interrupts disabled, or from a collect-request handler. When several threads
+send to one handle, they take that lock one at a time.
 
 ## Several loops on several threads
 
-Each thread can run a loop of its own, at the same time: one per core,
-for instance.
+Each thread can run its own loop, at the same time as the others. For
+example, a program can run one loop per core.
 
 ```scheme
 (import (chezscheme) (libuv))
@@ -317,30 +324,32 @@ for instance.
 (newline)
 ```
 
-It prints:
+The program prints:
 
 ```
 #((a 3) (b 4))
 ```
 
-The loops share one thing: the library's table from libuv's pointers back
-to your handles and requests. It has one lock. Every constructor,
-callback and close takes it briefly, for a table operation or two.
-What that costs, measured:
+The loops share one thing: the library's table that maps libuv's pointers to
+your handles and requests. The table has one lock. Every constructor,
+callback and close holds the lock briefly, for one or two table operations.
+These are the measured costs:
 
-- On one thread, about 30 ns each time, allocating nothing.
-- Threads that do nothing but make, fire and close handles contend for
-  it. At four threads, timers made and closed that way took 1.6 to 2.2
-  times as long as with a table for each loop.
+- On one thread, this costs about 30 ns each time, and allocates nothing.
+- Threads that only make, fire and close handles contend for the lock. At
+  four threads, timers made and closed that way took 1.6 to 2.2 times as long
+  as with a table for each loop.
 - A loopback round trip took as long as with a table for each loop, up to
-  four threads: each loop thread spends most of its time waiting on the
-  kernel. At eight threads it took 7% longer, within the runs' spread.
+  four threads, because each loop thread spends most of its time waiting on
+  the kernel. At eight threads the round trip took 7% longer, which is within
+  the variation between runs.
 
-Two calls copy the whole table, every loop's entries, while they hold the
-lock: `uv-loop-teardown!` (so every `call-with-uv-loop` exit too) and
-`uv-loop-live-handles`. One took about 0.7 ms at 100,000 entries, and
-13 ms at 1,000,000, on macOS arm64. Every other loop's thread waits that
-out at its next constructor, callback or close.
+Two procedures copy the whole table, with every loop's entries, while they
+hold the lock: `uv-loop-teardown!` and `uv-loop-live-handles`. Every exit
+from `call-with-uv-loop` therefore copies the table too. One such call took
+about 0.7 ms at 100,000 entries, and 13 ms at 1,000,000, on macOS arm64. Every
+other loop's thread waits for the copy to finish at its next constructor,
+callback or close.
 
 ## Read next
 

@@ -1,16 +1,16 @@
 # Processes and pipes
 
-`uv-spawn!` starts another program as a child process and hands you a
-process handle for it. A pipe connects one of the child's standard streams
-to your loop, so you can read what it prints or write what it reads.
+`uv-spawn!` starts another program as a child process and returns a process
+handle for it. A pipe connects one of the child's standard streams to your
+loop, so you can read what the child prints or write what the child reads.
 
-This page assumes you can already run a loop. If not, start with the
-[quickstart](quickstart.md) and [the event loop](loops.md).
+This page assumes that you can already run a loop. If you cannot, start with
+the [quickstart](quickstart.md) and [the event loop](loops.md).
 
 ## A first child
 
-This program runs `echo`, reads what it prints through a pipe, and reports
-how it exited.
+This program runs `echo`, reads what `echo` prints through a pipe, and
+reports how `echo` exited.
 
 ```scheme
 (import (rnrs) (libuv))
@@ -42,7 +42,7 @@ how it exited.
 (display (apply string-append (reverse chunks)))
 ```
 
-It prints:
+The program prints:
 
 ```
 (exit 0 #f)
@@ -52,14 +52,14 @@ hello from a child
 The steps are always the same:
 
 1. **Make a pipe** with [`make-uv-pipe`](reference.md#make-uv-pipe-procedure)
-   for each stream you want to talk to.
+   for each of the child's streams that you want to read or write.
 2. **Spawn the child** with [`uv-spawn!`](reference.md#uv-spawn-procedure),
-   naming each pipe in the `stdio` option. The child is running when it
-   returns.
-3. **Read or write the pipes** with the stream verbs, as you would a TCP
-   connection ([TCP and streams](tcp.md)).
+   and list each pipe in the `stdio` option. The child is running when
+   `uv-spawn!` returns.
+3. **Read or write the pipes** with the stream procedures, as you would read
+   or write a TCP connection ([TCP and streams](tcp.md)).
 4. **Close the process handle** when the exit callback runs, and close each
-   pipe when you are done with it.
+   pipe when you have finished with it.
 5. **Run the loop.** The exit callback and the reads happen inside
    `uv-run`, and nowhere else.
 
@@ -70,33 +70,35 @@ The steps are always the same:
 (uv-spawn! loop file args options on-exit)
 ```
 
-- **`file`** is the program to run. libuv looks it up the way `execvp`
-  does, so a bare name such as `"echo"` is searched for on `PATH`, and a
-  path such as `"/bin/echo"` is used as it is. The binding does not check
-  that it exists: a missing program is a failed spawn
-  ([When a spawn fails](#when-a-spawn-fails)).
-- **`args`** is the child's whole argument list, `argv[0]` included. It must
-  not be empty. By convention `argv[0]` is the program's name, which is why
-  the example passes `"echo"` twice.
-- **`options`** is an association list, described next. Leave it out, or
-  pass `#f` or `'()`, for none.
+- **`file`** is the program to run. libuv searches for the program in the
+  same way as `execvp`. A name without a directory, such as `"echo"`, is
+  searched for on `PATH`, and a path such as `"/bin/echo"` is used
+  unchanged. The binding does not check that the program exists: a missing
+  program is a failed spawn ([When a spawn fails](#when-a-spawn-fails)).
+- **`args`** is the child's whole argument list, including `argv[0]`. The
+  list must not be empty. By convention `argv[0]` is the program's name.
+  That is why the example passes `"echo"` twice.
+- **`options`** is an association list, described in the next section. If
+  you want no options, omit the argument, or pass `#f` or `'()`.
 - **`on-exit`** is called once, when the child exits. Pass `#f` if you do not
-  need to know.
+  need to know when the child exits.
 
-Every string must be free of NUL characters, because C would cut it short
-there. A string with one is refused with `&uv-invalid-argument`.
+No string may contain a NUL character, because C would end the string at that
+character. `uv-spawn!` raises `&uv-invalid-argument` for a string that
+contains one.
 
 `uv-spawn!` reads `file`, `args` and `options` once, early in the call, and
-works only from what it read. A change an engine's timer handler makes
-meanwhile reaches the child as it was before the change or after it, never
-a mix, and so does a list another thread changes once.
+uses only what it read. If an engine's timer handler changes these arguments
+during the call, the child receives them as they were before the change or as
+they were after it, never a mix. The same is true of a list that another
+thread changes once.
 
-> ⚠️ Don't let another thread keep changing a string or list you passed
-> while `uv-spawn!` runs. A string or list changed several times during the
-> read can reach the child as pieces of more than one version, and a list
-> that was well formed in every version can be refused as malformed with
-> `&uv-invalid-argument`. No lock in the binding can order that thread's
-> writes against the read.
+> ⚠️ Do not let another thread keep changing a string or list that you passed
+> while `uv-spawn!` runs. If a string or list changes several times during
+> the read, the child can receive pieces of more than one version. The call
+> can also raise `&uv-invalid-argument` for a malformed list, even if the
+> list was well formed in every version. No lock in the binding can order
+> that thread's writes against the read.
 
 ## The options
 
@@ -109,13 +111,13 @@ a mix, and so does a list another thread changes once.
 | `uid` | the user id to run the child as | not changed |
 | `gid` | the group id to run the child as | not changed |
 
-An unknown key, or the same key twice, is refused with `&uv-invalid-argument`
-(reasons `'option-unknown` and `'option-duplicate`).
+`uv-spawn!` raises `&uv-invalid-argument` for an unknown key and for a key
+that appears twice (reasons `'option-unknown` and `'option-duplicate`).
 
-The `env` list is the child's **whole** environment, not additions to
-yours. An empty list gives the child an empty environment. This program
-sets two variables and a working directory, and lets the child write
-straight to the parent's standard output:
+The `env` list is the child's **whole** environment. The list is not added
+to your environment. An empty list gives the child an empty environment. This
+program sets two variables and a working directory, and lets the child write
+directly to the parent's standard output:
 
 ```scheme
 (import (rnrs) (libuv))
@@ -134,7 +136,7 @@ straight to the parent's standard output:
 (uv-loop-teardown! loop)
 ```
 
-It prints:
+The program prints:
 
 ```
 hello from /tmp
@@ -142,10 +144,11 @@ hello from /tmp
 
 ## Wiring stdio
 
-The `stdio` list has one entry per file descriptor in the child. The first
-is its standard input (0), then standard output (1), then standard error
-(2). A list shorter than three is padded with `ignore`. Each entry is one
-of these:
+The `stdio` list has one entry for each file descriptor in the child. The
+first entry is the child's standard input (0), the second is its standard
+output (1), and the third is its standard error (2). If the list has fewer
+than three entries, the missing entries are `ignore`. Each entry is one of
+these:
 
 | Entry | The child's descriptor is |
 |:--|:--|
@@ -154,8 +157,8 @@ of these:
 | `(inherit-stream . h)` | a copy of the descriptor of `h`, an open TCP or pipe handle |
 | `(pipe p direction)` | one end of a new pipe; the other end goes into `p` |
 
-For a `pipe` entry, `p` is a fresh handle from `make-uv-pipe`, and
-`direction` says which way the bytes flow, **seen from the parent**:
+For a `pipe` entry, `p` is a new handle from `make-uv-pipe`, and
+`direction` states which way the bytes flow, **seen from the parent**:
 
 | Direction | Bytes flow | Use it for |
 |:--|:--|:--|
@@ -163,14 +166,14 @@ For a `pipe` entry, `p` is a fresh handle from `make-uv-pipe`, and
 | `from-child` | from the child to you | its standard output or error |
 | `duplex` | both ways | a descriptor the child reads and writes |
 
-The names follow the parent on purpose. libuv's own flags are named from
-the child's side, and that is easy to get backwards.
+These names deliberately describe the parent's side. libuv's own flags are
+named from the child's side, and those names are easy to confuse.
 
 ## Talking to a child
 
-This program writes a line to `cat` and reads it back. Closing your end of
-the input pipe, here with `uv-shutdown!`, is what tells `cat` its input is
-over. Then `cat` exits and its output pipe reaches end of file.
+This program writes a line to `cat` and reads the line back. `cat` learns
+that its input has ended when you close your end of the input pipe, here with
+`uv-shutdown!`. Then `cat` exits, and its output pipe reaches end of file.
 
 ```scheme
 (import (rnrs) (libuv))
@@ -204,7 +207,7 @@ over. Then `cat` exits and its output pipe reaches end of file.
 (display (apply string-append (reverse got)))
 ```
 
-It prints:
+The program prints:
 
 ```
 round trip
@@ -212,38 +215,42 @@ round trip
 
 ## Pipes
 
-A pipe here exists for one job: to be one of a child's stdio streams. It
-has no `bind`, `connect` or `listen`, and it never carries file
+A pipe in this library has one purpose: to be one of a child's stdio streams.
+A pipe has no `bind`, `connect` or `listen`, and it never carries file
 descriptors between processes.
 
-- A new pipe is **open but not connected**. Start reading or writing it only
-  after `uv-spawn!` has returned: the spawn is what connects it.
-- Once connected, it is a stream. `uv-read-start!`, `uv-write!`,
-  `uv-shutdown!` and the rest work on it as they do on TCP
-  ([TCP and streams](tcp.md), [flow control](flow-control.md)).
-- **A pipe is used once.** A spawn that reaches libuv uses up every pipe it
-  names, in a `(pipe p direction)` entry or an `(inherit-stream . p)` entry
-  alike, whether the child starts or not. Naming a used pipe in a
-  `(pipe p direction)` entry, or naming one pipe in two such entries of one
-  spawn, is refused with `&uv-invalid-argument`, reason
-  `'pipe-already-used`.
+- A new pipe is **open but not connected**. Start to read or write the pipe
+  only after `uv-spawn!` has returned, because the spawn connects the pipe.
+- A connected pipe is a stream. `uv-read-start!`, `uv-write!`,
+  `uv-shutdown!` and the other stream procedures work on a pipe as they do on
+  a TCP connection ([TCP and streams](tcp.md),
+  [flow control](flow-control.md)).
+- **A pipe is used once.** A spawn that reaches libuv uses up every pipe in
+  its `stdio` list, whether the child starts or not. This is true for a
+  `(pipe p direction)` entry and for an `(inherit-stream . p)` entry.
+  `uv-spawn!` raises `&uv-invalid-argument`, reason `'pipe-already-used`, if
+  a `(pipe p direction)` entry contains a used pipe. It raises the same
+  condition, with the same reason, if two such entries of one spawn contain
+  the same pipe.
 - The pipe and the process must be on the same loop.
 - [`uv-pipe?`](reference.md#uv-pipe-predicate) tells you whether a value is
   a pipe handle.
 
 ## The exit callback
 
-`on-exit` receives two values, `status` and `signal`. It never receives a
-condition: a child that failed is still a child that exited.
+`on-exit` receives two values, `status` and `signal`. `on-exit` never
+receives a condition, because a child that failed is still a child that
+exited.
 
 | How the child ended | `status` | `signal` |
 |:--|:--|:--|
 | It exited normally | its exit code | `#f` |
 | A signal killed it | `0` | the signal, such as `'sigterm` |
 
-A killed child reports a status of `0`, not `-1`. Look at `signal` to tell
-the two apart. A signal outside the named set (below) arrives as its
-number, so nothing is lost.
+A killed child reports a status of `0`, not `-1`. Look at `signal` to
+distinguish a killed child from a child that exited normally. A signal
+outside the named set (listed below) arrives as its number, so no information
+is lost.
 
 ```scheme
 (import (rnrs) (libuv))
@@ -270,7 +277,7 @@ number, so nothing is lost.
 (uv-loop-teardown! loop)
 ```
 
-It prints:
+The program prints:
 
 ```
 (pid-is-integer #t)
@@ -278,27 +285,27 @@ It prints:
 (sleep-exited 0 sigterm)
 ```
 
-A child killed with `SIGALRM`, which has no name here, reported
-`(0 14)` on Linux. The number is the platform's.
+`SIGALRM` has no name in this library. A child killed with `SIGALRM` reported
+`(0 14)` on Linux. The platform defines that number.
 
 ### Exit is not close
 
-When `on-exit` runs, the process handle is stopped but still open. You
-close it yourself, usually from inside `on-exit`, as every example here
-does. This is the same rule as for a TCP connection: a handle's memory is
-released only by its close.
+When `on-exit` runs, the process handle is stopped but still open. You close
+the handle yourself, usually from inside `on-exit`, as every example on this
+page does. The same rule applies to a TCP connection: only closing a handle
+releases its memory.
 
-> ⚠️ A process handle you never close keeps its memory until the loop is
-> torn down. `on-exit` does not close it for you.
+> ⚠️ A process handle that you never close keeps its memory until the loop is
+> torn down. `on-exit` does not close the handle for you.
 
 > ⚠️ Close each handle from one place. A second `uv-close!` on a handle that
-> is already closing does nothing, and the `on-close` callback you passed it
-> **never runs**. Only the first close's callback is kept. This holds for
-> every kind of handle.
+> is already closing does nothing, and the `on-close` callback that you
+> passed to the second call **never runs**. Only the callback of the first
+> close is kept. This is true for every kind of handle.
 
 ## Signals and pids
 
-| Verb | What it does |
+| Procedure | What it does |
 |:--|:--|
 | [`uv-process-kill!`](reference.md#uv-process-kill-procedure) | `(uv-process-kill! process signal)`: signal a child by its handle |
 | [`uv-kill!`](reference.md#uv-kill-procedure) | `(uv-kill! pid signal)`: signal any process by its pid |
@@ -307,26 +314,28 @@ released only by its close.
 
 A signal is one of these symbols: `sigterm`, `sigkill`, `sigint`, `sighup`,
 `sigquit`, `sigusr1`, `sigusr2`, `sigcont` and `sigstop`. The number `0`
-sends nothing; it only checks that the process exists, and raises if it does
-not. Anything else is refused with `&uv-invalid-argument`, reason
-`'signal-unknown`. A failed send raises `&uv-errno-error`, such as `'ESRCH`
-for a process that is gone.
+sends no signal. It only checks that the process exists, and the call raises
+a condition if the process does not exist. Any other value raises
+`&uv-invalid-argument`, reason `'signal-unknown`. A failed send raises
+`&uv-errno-error`, for example with `'ESRCH` for a process that no longer
+exists.
 
-The pid keeps its `kill(2)` meaning:
+The pid has the same meaning as in `kill(2)`:
 
 - a positive pid is that one process;
 - `0` is every process in your own process group;
-- `-1` is every process you are allowed to signal;
+- `-1` is every process that you are allowed to signal;
 - any other negative pid, such as `-1234`, is every process in process
   group 1234.
 
 > ⚠️ `-1` is not a process group. `(uv-kill! -1 'sigkill)` kills every
-> process you are allowed to signal. Negating a group id of 1 gives exactly
-> that, so check a pid you computed before you send to it.
+> process that you are allowed to signal. If you negate a group id of 1, the
+> result is exactly `-1`. Check a pid that you computed before you send a
+> signal to it.
 
-A pid must fit a C `int`, from -2147483648 to 2147483647. Any other is
-refused with `&uv-invalid-argument`, reason `'pid-out-of-range`, before
-anything is sent.
+A pid must fit in a C `int`, from -2147483648 to 2147483647. Any other pid
+raises `&uv-invalid-argument`, reason `'pid-out-of-range`, before any signal
+is sent.
 
 ```scheme
 (import (rnrs) (libuv))
@@ -355,7 +364,7 @@ anything is sent.
 (uv-loop-teardown! loop)
 ```
 
-It prints:
+The program prints:
 
 ```
 alive
@@ -366,36 +375,39 @@ process
 ```
 
 `uv-process-pid` works from the spawn until you call `uv-close!`, even after
-the child has exited. Once the handle is closing, it raises
+the child has exited. When the handle is closing, `uv-process-pid` raises
 `&uv-handle-closed`.
 
-> ⚠️ A pid stops being yours when the child exits. By the time `on-exit`
-> runs, the system has reaped the child and may give its pid to a new
-> process. A kill sent after that, or a check with signal `0`, usually raises
-> `'ESRCH`, but it can reach that unrelated process instead. Signal a child
-> only before its exit callback has run.
+> ⚠️ A pid stops belonging to your child when the child exits. Before
+> `on-exit` runs, the system has already reaped the child and may give its
+> pid to a new process. A signal sent after that, or a check with signal `0`,
+> usually raises `'ESRCH`, but it can reach that unrelated process instead.
+> Signal a child only before its exit callback has run.
 
 ## When a spawn fails
 
-`uv-spawn!` raises when it cannot start the child. Four kinds of failure
-come out of it:
+`uv-spawn!` raises a condition when it cannot start the child. There are four
+kinds of failure:
 
-- **`&uv-invalid-argument`** means an argument was wrong: an empty `args`, an
-  unknown option, a stdio entry of no known shape, a used pipe. It is
-  raised before libuv runs, so nothing is made and the pipes are left
-  unused. (One rare reason is the exception; see the last warning below.)
-- **`&uv-handle-closed`** means the loop, or a pipe or stream named in
-  `stdio`, is already closed or closing. Its `kind` says which. It too is
-  raised before libuv runs.
-- **`&uv-wrong-thread`** means you called it off the loop's thread
-  ([Threads](#threads)).
-- **`&uv-errno-error`** means libuv tried and failed, such as `'ENOENT` for a
-  program that is not there, or `'ENOMEM` when memory ran out. The binding
-  cleans up the process handle for you.
+- **`&uv-invalid-argument`** means that an argument was wrong: an empty
+  `args`, an unknown option, a stdio entry with an unknown form, or a used
+  pipe. The condition is raised before libuv runs, so nothing is made and the
+  pipes stay unused. (One rare reason is an exception to this rule. See the
+  last warning below.)
+- **`&uv-handle-closed`** means that the loop, or a pipe or stream listed in
+  `stdio`, is already closed or closing. The condition's `kind` identifies
+  which one. This condition is also raised before libuv runs.
+- **`&uv-wrong-thread`** means that you called `uv-spawn!` from a thread
+  other than the loop's thread ([Threads](#threads)).
+- **`&uv-errno-error`** means that libuv tried to start the child and failed.
+  Examples are `'ENOENT` for a program that does not exist, and `'ENOMEM`
+  when there was not enough memory. The binding cleans up the process handle
+  for you.
 
-All four are `&uv-error`s, so `uv-error?` catches every one. (So does a bare
-`&uv-error` the binding raises only if its own options block comes out
-wrong, which is a bug in the binding, not your call.)
+All four conditions are `&uv-error`s, so `uv-error?` catches every one.
+(`uv-error?` also catches a plain `&uv-error`. The binding raises a plain
+`&uv-error` only if its own options block is wrong. That is a bug in the
+binding, not in your call.)
 
 ```scheme
 (import (chezscheme) (libuv))
@@ -445,7 +457,7 @@ wrong, which is a bug in the binding, not your call.)
 (uv-loop-teardown! loop)
 ```
 
-It prints:
+The program prints:
 
 ```
 (closed pipe)
@@ -454,7 +466,7 @@ It prints:
 (errno ENOENT)
 ```
 
-A failed spawn that named pipes needs one more look:
+After a failed spawn that listed pipes, you must also handle the pipes:
 
 ```scheme
 (import (rnrs) (libuv))
@@ -478,7 +490,7 @@ A failed spawn that named pipes needs one more look:
 (uv-loop-teardown! loop)
 ```
 
-It prints:
+The program prints:
 
 ```
 ENOENT
@@ -488,24 +500,25 @@ open
 
 > ⚠️ A spawn that reached libuv uses up its pipes **even when it fails**.
 > libuv opens the parent's end of each pipe before it can know whether the
-> program will start. So after a failed spawn, each pipe you named is still
-> open, cannot be used again, and needs its own `uv-close!`. A spawn refused
-> with `&uv-invalid-argument` before it reached libuv leaves its pipes
+> program will start. After such a failed spawn, each pipe that you listed is
+> still open, cannot be used again, and needs its own `uv-close!`. A spawn
+> that raises `&uv-invalid-argument` before it reaches libuv leaves its pipes
 > unused.
 
-> ⚠️ One failure the binding cannot tidy up: if `uv-spawn!` raises
-> `&uv-invalid-argument` with the reason
+> ⚠️ There is one failure that the binding cannot clean up. If `uv-spawn!`
+> raises `&uv-invalid-argument` with the reason
 > `'spawn-failure-state-unclassifiable`, libuv failed after the child had
-> started. The binding leaves that native handle alone, and no teardown
-> closes it, so its memory is never reclaimed and the child may still be
+> started. The binding does not touch that native handle, and no teardown
+> closes the handle. Its memory is never reclaimed, and the child may still be
 > running.
 
-Errors in general are on the [errors](errors.md) page.
+The [errors](errors.md) page describes errors in general.
 
 ## Detached children
 
-With `(detached . #t)`, the child can outlive your process. The pattern is
-to spawn and close at once:
+With `(detached . #t)`, the child can continue to run after your process
+ends. The usual pattern is to spawn the child and close its handle
+immediately:
 
 ```scheme
 (import (rnrs) (libuv))
@@ -518,31 +531,33 @@ to spawn and close at once:
 (uv-loop-teardown! loop)
 ```
 
-It prints `closed`: the handle is gone, and the child was left to run.
+The program prints `closed`. The handle is closed, and the child continues to
+run.
 
-> ⚠️ This process never reaps a detached child once you have closed its
-> handle. You get no exit callback and no exit status for it.
+> ⚠️ After you close the handle of a detached child, this process never reaps
+> that child. You get no exit callback and no exit status for the child.
 
 ## Running as another user
 
-`uid` and `gid` set the user and group the child runs as. Your own uid and
-gid need no privilege: a non-root process that passed its own uid spawned
-its child normally. Any other id needs root. Without it the spawn is
-refused with `&uv-errno-error`, and which errno you get depends on the
-system: in a rootless container, uid 0 was refused with `'EINVAL`. Each must be a whole number from 0 to
-4294967295; anything else is refused with `&uv-invalid-argument`.
+`uid` and `gid` set the user and the group that the child runs as. Your own
+uid and gid need no privilege: a non-root process that passed its own uid
+spawned its child normally. Any other id needs root. Without root, `uv-spawn!`
+raises `&uv-errno-error`, and the errno depends on the system. For example,
+in a rootless container, uid 0 failed with `'EINVAL`. Each id must be a whole
+number from 0 to 4294967295. Any other value raises `&uv-invalid-argument`.
 
-The test suite that exercises them has to run as root, so it is kept out of
-`make test`. [Building and testing](building.md#running-as-root) shows how
-to run it.
+The test suite for `uid` and `gid` must run as root, so `make test` does not
+include it. [Building and testing](building.md#running-as-root) describes how
+to run that suite.
 
 ## Living alongside Chez's own processes
 
 Chez has its own ways to run programs, such as `system` and
 `open-process-ports`. You can use them in the same program as `uv-spawn!`.
-Mixing them was measured on Linux, where a stolen wait could silently drop
-an exit callback, and every libuv exit callback arrived while every Chez
-call returned its own correct result.
+This combination was measured on Linux. On Linux, if other code waits for
+libuv's child and takes its exit status, an exit callback could be lost
+without any message. In the measurement, every libuv exit callback arrived,
+and every Chez call returned its own correct result.
 
 ```scheme
 (import (chezscheme) (libuv))
@@ -570,7 +585,7 @@ call returned its own correct result.
 (uv-loop-teardown! loop)
 ```
 
-It prints:
+The program prints:
 
 ```
 (system 5)
@@ -580,15 +595,17 @@ It prints:
 
 ## Threads
 
-`uv-spawn!`, like every verb that makes something on a loop, must be called
-on the loop's own thread. From any other thread it raises `&uv-wrong-thread`
-before it reads its arguments. The same goes for `uv-process-kill!` and
-`uv-process-pid`. `uv-kill!` and `uv-os-getpid` take no loop. See
-[threads](threads.md).
+You must call `uv-spawn!` on the loop's own thread, like every procedure that
+makes something on a loop. From any other thread, `uv-spawn!` raises
+`&uv-wrong-thread` before it reads its arguments. The same rule applies to
+`uv-process-kill!` and `uv-process-pid`. `uv-kill!` and `uv-os-getpid` take
+no loop. See [threads](threads.md).
 
 ## Read next
 
-- [Signals](signals.md): catching signals, rather than sending them.
-- [TCP and streams](tcp.md): the stream verbs a connected pipe takes.
-- [Errors](errors.md): the conditions `uv-spawn!` raises.
-- [API reference](reference.md#uv-spawn-procedure): every argument, exactly.
+- [Signals](signals.md): catching signals, instead of sending them.
+- [TCP and streams](tcp.md): the stream procedures that work on a connected
+  pipe.
+- [Errors](errors.md): the conditions that `uv-spawn!` raises.
+- [API reference](reference.md#uv-spawn-procedure): an exact description of
+  every argument.
