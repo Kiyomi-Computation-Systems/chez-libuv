@@ -99,6 +99,7 @@ thread changes once.
 > can also raise `&uv-invalid-argument` for a malformed list, even if the
 > list was well formed in every version. No lock in the binding can order
 > that thread's writes against the read.
+
 ## The options
 
 | Key | Value | Default |
