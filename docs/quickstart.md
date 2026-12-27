@@ -27,7 +27,7 @@ The Chez command on your machine may be called `scheme` instead of `chez`.
 ## Make a loop
 
 A loop waits for events, and calls your procedures when the events occur.
-Every program that uses this library starts with a loop.
+Everything that you do with this library starts with a loop.
 
 ```scheme
 (import (rnrs) (libuv))
