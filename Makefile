@@ -1069,8 +1069,8 @@ test-memory-docker: ## Run the Linux Valgrind memory gate in a container (macOS 
 	@#
 	@# Runs as the unprivileged `dev` user, matching CI's ordinary legs -- as
 	@# root, test-process.sps's "uid as non-root is refused" row inverts and
-	@# leaks the spawn-options block on a path that never runs. See the
-	@# Dockerfile. The root-gated suite is `make test-root`, not this target.
+	@# fails. See the Dockerfile. The root-gated suite is `make test-root`,
+	@# not this target.
 	@#
 	@# HAVE_PKG=no is NOT optional and NOT a preference. ci.yml's valgrind step
 	@# is `make HAVE_PKG=no test-memory` -- the VENDORED leg, at the pinned
