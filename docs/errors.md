@@ -133,8 +133,8 @@ In everyday use you meet four of these types. When a process, pipe, stream,
 signal, handle or async procedure fails, it raises an `&uv-errno-error`, an
 `&uv-handle-closed` or an `&uv-invalid-argument`. If you call the procedure
 on a thread other than its loop's thread, it raises `&uv-wrong-thread`. The
-other types come from running a loop, from callbacks, and from loading the
-library.
+other types come from running a loop, from callbacks, and from loading and
+checking the library.
 
 ## What each one means
 
@@ -164,8 +164,8 @@ memory, so the result is a condition, not a crash.
 ### A wrong argument
 
 [`&uv-invalid-argument`](reference.md#uv-invalid-argument-condition-type):
-you passed something that the procedure cannot take. The procedure raises
-this condition before anything is allocated, except in one rare case in
+you passed something that the procedure cannot take. The call that raises
+this condition leaves nothing allocated, except in one rare case in
 `uv-spawn!` ([Processes and pipes](processes.md)).
 
 | Accessor | Returns |
@@ -298,13 +298,15 @@ from that callback.
 
 ### Loading and versions
 
-These conditions come from loading the library, not from using it.
+The binding raises these conditions when the library loads, or at the first
+call that needs libuv. That call checks the versions, the constants and the
+shim's buffer layout.
 [Installing](installing.md#when-the-import-fails) describes what to do about
 each condition.
 
 | Condition | Raised when |
 |:--|:--|
-| [`&uv-shim-unavailable`](reference.md#uv-shim-unavailable-condition-type) | the C shim could not be found or loaded. `path` says where it looked. |
+| [`&uv-shim-unavailable`](reference.md#uv-shim-unavailable-condition-type) | the C shim could not be found or loaded, lacks an entry that the binding needs, or has a buffer layout that does not match. `path` says where it looked. |
 | [`&uv-libuv-unavailable`](reference.md#uv-libuv-unavailable-condition-type) | libuv's own shared library could not be found or loaded. It is a kind of `&uv-shim-unavailable`, so a `guard` for that catches it too. |
 | [`&uv-version-incompatible`](reference.md#uv-version-incompatible-condition-type) | the libuv the shim was compiled against, or the one running, is outside the supported range. `compiled` and `runtime` are the two versions as packed numbers, such as `#x013401` for 1.52.1. |
 | [`&uv-constant-unavailable`](reference.md#uv-constant-unavailable-condition-type) | the shim has no constant under a name the binding asked for. `name` says which. |
