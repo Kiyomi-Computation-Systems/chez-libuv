@@ -294,9 +294,9 @@ non-zero.**
   that test spawn failures.
 - Each such child reports that row's spawn-options block as lost. The parent
   holds the block while `uv_spawn` forks, and frees the block as soon as
-  `uv_spawn` returns. The child, however, exits inside `uv_spawn`. On arm64
-  the block is shown as definitely lost. CI's x86_64 runner has shown it at
-  zero.
+  `uv_spawn` returns. The child, however, exits inside `uv_spawn`. In the
+  Docker image on an arm64 machine, the block has been shown as definitely
+  lost. CI's runners, x86_64 and arm64, have shown it at zero.
 
 None of these reports is a leak in this binding. If you plant a block that the
 parent holds for the whole suite, every such child reports that block as well.
