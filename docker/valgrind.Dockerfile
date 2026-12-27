@@ -51,9 +51,9 @@ RUN curl -fsSL -o /tmp/chez.tar.gz \
 # (ci.yml's "Root lane (setuid/setgid, sudo)" step). That difference is
 # load-bearing, not cosmetic: tests/test-process.sps asserts that setting a
 # child's uid as an unprivileged user is REFUSED with EPERM/EACCES. Run this
-# image as root and that spawn succeeds instead, the row fails, and the
-# spawn-options block whose cleanup only runs on the failure path shows up as
-# a 131-byte definite leak -- an environment artifact indistinguishable, at a
-# glance, from a real defect in the binding.
+# image as root and that spawn succeeds instead, so the row fails -- an
+# environment artifact indistinguishable, at a glance, from a real defect in
+# the binding. Nothing leaks there: the options block is freed whether the
+# spawn succeeds or fails.
 RUN useradd --create-home --uid 1000 dev
 WORKDIR /work

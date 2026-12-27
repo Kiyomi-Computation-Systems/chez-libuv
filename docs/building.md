@@ -279,10 +279,9 @@ CI's Valgrind step does the same. Both choices change the result:
   Two `test-lifecycle` rows check the order in which libuv runs a close and a
   timer. With Debian's libuv, those rows fail on a clean tree.
 - As root, the `test-process.sps` row whose name starts "uid as non-root is
-  refused at spawn" has the opposite result. The cleanup of the
-  spawn-options block runs only on the failure path, so the block is reported
-  as a 131-byte definite leak. The environment causes that report, but the
-  report looks exactly like a defect in the binding.
+  refused at spawn" has the opposite result. The spawn succeeds, so the row
+  fails. The environment causes that failure, but the failure looks exactly
+  like a defect in the binding.
 
 ### Reading leak summaries
 
