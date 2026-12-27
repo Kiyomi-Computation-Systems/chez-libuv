@@ -29,7 +29,7 @@ describes the build in full.
 On a machine with [Guix](https://guix.gnu.org), run targets through the
 pinned development container instead, for example
 `scripts/guix-env make test`
-([docs/building.md](docs/building.md#on-a-guix-host)).
+([docs/building.md](docs/building.md#on-a-machine-with-guix)).
 
 ## The gates
 
