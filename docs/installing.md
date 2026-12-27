@@ -165,6 +165,11 @@ failure prints a message and stops the program.
 | `library (libuv private config) not found` | the shim was never built: no `make build`, or [Akku's install hook](#akku) did not run or failed before it read the Makefile (its log, `.akku/ffi/chez-libuv-install.log`, says why) | run `make build`, or `akku install` and answer `y` |
 | `Exception in chez-libuv: … The install hook's log is …` | [Akku's install hook](#akku) could not build the shim, for the reason it names | fix that, then run `akku install` again |
 
+`&uv-shim-unavailable` has one more cause, which does not appear at import.
+The first call that needs libuv also checks the shim's buffer layout. If the
+layout does not match the binding, that call raises `&uv-shim-unavailable`,
+and a `guard` can catch it.
+
 On a non-threaded Chez, the full message is:
 
 ```
