@@ -11,18 +11,18 @@ for a watchdog that checks something from time to time.
 
 (define loop (make-uv-loop))
 (define prepare (make-uv-prepare loop))
-(define turns 0)
+(define iterations 0)
 
-(uv-prepare-start! prepare (lambda (p) (set! turns (+ turns 1))))
+(uv-prepare-start! prepare (lambda (p) (set! iterations (+ iterations 1))))
 
 (uv-run loop 'nowait)
 (uv-run loop 'nowait)
 (uv-run loop 'nowait)
-(display turns) (newline)
+(display iterations) (newline)
 
 (uv-prepare-stop! prepare)
 (uv-run loop 'nowait)
-(display turns) (newline)
+(display iterations) (newline)
 (display (uv-loop-alive? loop)) (newline)
 
 (uv-loop-teardown! loop)
@@ -98,15 +98,18 @@ stop the handle and start it again, the count begins again from zero.
 
 (define loop (make-uv-loop))
 (define prepare (make-uv-prepare loop))
-(define turn 0)
+(define iteration 0)
 
 (uv-prepare-start! prepare
-                   (lambda (p) (display "called on turn ") (display turn) (newline))
+                   (lambda (p)
+                     (display "called on iteration ")
+                     (display iteration)
+                     (newline))
                    3)
 
 (let next ()
-  (when (< turn 7)
-    (set! turn (+ turn 1))
+  (when (< iteration 7)
+    (set! iteration (+ iteration 1))
     (uv-run loop 'nowait)
     (next)))
 
@@ -116,8 +119,8 @@ stop the handle and start it again, the count begins again from zero.
 The program prints:
 
 ```
-called on turn 3
-called on turn 6
+called on iteration 3
+called on iteration 6
 ```
 
 ## Start and stop
