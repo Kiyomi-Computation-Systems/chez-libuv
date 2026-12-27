@@ -301,8 +301,8 @@ handle-closed
 - Closing a timer twice does nothing. The first close callback is the one
   that runs.
 - You do not need to stop a timer before you close it.
-- A procedure called on a closed timer raises `&uv-handle-closed` without
-  touching freed memory.
+- A timer procedure called on a closed timer raises `&uv-handle-closed`
+  without touching freed memory.
 - [`uv-loop-teardown!`](reference.md#uv-loop-teardown-procedure) closes any
   timer that you left open ([The event loop](loops.md)).
 
