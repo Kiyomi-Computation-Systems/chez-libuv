@@ -1,8 +1,8 @@
 name: Pinned Chez Scheme
 description: >-
   Restore or build Chez Scheme at the declared floor, put it on PATH, assert
-  that it meets the floor, and export its binary's name as CHEZ. Both CI
-  jobs use it, so both test the same Chez.
+  that it meets the floor, and export its binary's name as CHEZ. Every CI
+  job uses it, so all test the same Chez.
 
 inputs:
   chez-version:
