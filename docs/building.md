@@ -32,8 +32,8 @@ The version floor is **libuv 1.48.0**. That is the version of libuv in Ubuntu
 24.04 LTS, which CI tests against. `make build` derives from the floor the
 version range that it writes into `config.sls`. libuv keeps its binary
 interface stable across 1.x, so the check is a range check, not an equality
-test. If the runtime libuv is outside the range, the binding raises
-`&uv-version-incompatible` when it starts, and does not run.
+test. If the runtime libuv is outside the range, the first call that needs libuv
+raises `&uv-version-incompatible`, and the binding does not run.
 
 The libuv that you get depends on whether
 `pkg-config --atleast-version=1.48.0 libuv` succeeds:
@@ -278,8 +278,8 @@ CI's Valgrind step does the same. Both choices change the result:
 - Through `pkg-config` you would test Debian's libuv, not the pinned libuv.
   Two `test-lifecycle` rows check the order in which libuv runs a close and a
   timer. With Debian's libuv, those rows fail on a clean tree.
-- As root, `test-process.sps`'s row "setting a child's uid as an
-  unprivileged user is refused" has the opposite result. The cleanup of the
+- As root, the `test-process.sps` row whose name starts "uid as non-root is
+  refused at spawn" has the opposite result. The cleanup of the
   spawn-options block runs only on the failure path, so the block is reported
   as a 131-byte definite leak. The environment causes that report, but the
   report looks exactly like a defect in the binding.
