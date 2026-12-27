@@ -1,12 +1,13 @@
 # TCP and streams
 
-A TCP handle is one end of a TCP connection, or a server waiting for
-connections. Reading, writing and shutting down are *stream* verbs: they
-work the same way on a TCP handle and on a pipe
-([processes.md](processes.md)).
+A TCP handle is one end of a TCP connection, or a server that waits for
+connections. The procedures that read, write and shut down are *stream*
+procedures. They work the same way on a TCP handle and on a pipe (see
+[Processes and pipes](processes.md)).
 
-Here is a server and a client on one loop. The client sends five bytes
-and says it is done; the server prints what arrived.
+This example runs a server and a client on one loop. The client sends five
+bytes and then signals that it has finished sending. The server prints the
+bytes that arrived.
 
 ```scheme
 (import (rnrs) (libuv))
@@ -44,35 +45,36 @@ and says it is done; the server prints what arrived.
 (uv-loop-teardown! loop)
 ```
 
-It prints:
+The program prints:
 
 ```
 (got hello 0 5)
 peer finished
 ```
 
-[quickstart.md](quickstart.md) builds the same pieces into an echo
+The [Quickstart](quickstart.md) builds the same pieces into an echo
 server.
 
 ## What to import
 
-`(libuv)` gives you everything. If you want less, `(libuv tcp)` has the
-TCP verbs and re-exports the six stream verbs (`uv-write!`, `uv-write*!`,
-`uv-shutdown!`, `uv-read-start!`, `uv-read-stop!` and
-`uv-stream-write-queue-size`), so a TCP program needs only that one
-library. `(libuv stream)` has the stream verbs alone.
+`(libuv)` exports everything. If you want to import less, `(libuv tcp)`
+exports the TCP procedures. It also re-exports the six stream procedures
+(`uv-write!`, `uv-write*!`, `uv-shutdown!`, `uv-read-start!`,
+`uv-read-stop!` and `uv-stream-write-queue-size`), so a TCP program needs
+only that one library. `(libuv stream)` exports only the stream
+procedures.
 
 ## The two sides
 
 A server:
 
 1. **Makes a handle** with [`make-uv-tcp`](reference.md#make-uv-tcp-procedure).
-2. **Binds it** to an address and port with
+2. **Binds the handle** to an address and port with
    [`uv-tcp-bind!`](reference.md#uv-tcp-bind-procedure).
 3. **Listens** with [`uv-listen!`](reference.md#uv-listen-procedure).
 4. **Accepts** each connection with
    [`uv-accept!`](reference.md#uv-accept-procedure), inside the listen
-   callback. That gives a new handle for the connection.
+   callback. `uv-accept!` returns a new handle for the connection.
 5. **Reads and writes** on the new handle, and closes it when done.
 
 A client:
@@ -80,7 +82,7 @@ A client:
 1. **Makes a handle** with `make-uv-tcp`.
 2. **Connects** with
    [`uv-tcp-connect!`](reference.md#uv-tcp-connect-procedure).
-3. **Reads and writes** once the connect callback says it worked.
+3. **Reads and writes** after the connect callback reports success.
 
 ## Bind
 
@@ -90,32 +92,36 @@ A client:
 ```
 
 - `ip` is an IPv4 or IPv6 literal, such as `"127.0.0.1"` or `"::1"`. A
-  host name is not an address: `"localhost"` is refused with reason
-  `bad-address`. To turn a name into an address, see [dns.md](dns.md).
-- `port` is 0 to 65535. Port 0 asks the kernel to pick a free port. Read
-  the one it picked with
+  host name is not an address: passing `"localhost"` raises
+  `&uv-invalid-argument` with reason `bad-address`. [DNS](dns.md)
+  describes how to turn a name into an address.
+- `port` is 0 to 65535. Port 0 asks the kernel to choose a free port. Read
+  the port that the kernel chose with
   [`uv-tcp-getsockname-port`](reference.md#uv-tcp-getsockname-port-procedure).
 - `flags` is a list. The only flag is `reuseport`, which binds with
-  `SO_REUSEPORT`: several sockets share one port, and the kernel spreads
-  connections across them. It needs libuv 1.49 or later; on an older one
-  it raises `&uv-constant-unavailable`. On a platform whose libuv has no
-  TCP reuseport (macOS, for one), libuv answers with an errno.
+  `SO_REUSEPORT`. With this flag, several sockets share one port, and the
+  kernel spreads connections across the sockets. The flag needs libuv 1.49
+  or later. On an older libuv, the call raises `&uv-constant-unavailable`.
+  On some platforms, such as macOS, libuv has no TCP reuseport. There,
+  libuv returns an errno.
 
 ### Addresses are read once
 
 `uv-tcp-bind!`, `uv-tcp-connect!` and
 [`uv-getnameinfo!`](reference.md#uv-getnameinfo-procedure) copy the
-address string at the start of the call, and hand libuv only the copy.
-So changing the string afterwards changes nothing.
+address string at the start of the call, and pass only the copy to libuv.
+Changing the string afterwards therefore has no effect.
 
-An address holding a NUL character is refused, with reason
-`address-contains-nul`. C reads a string only up to its first NUL, so
-`"127.0.0.1\x0;anything"` would otherwise quietly mean `127.0.0.1`.
+Passing an address that contains a NUL character raises
+`&uv-invalid-argument` with reason `address-contains-nul`. C reads a
+string only up to its first NUL. Without this check,
+`"127.0.0.1\x0;anything"` would silently mean `127.0.0.1`.
 
-If another thread changes the string *while* the copy is being taken, the
-copy can hold some of its changes and not others. What libuv gets is
-still checked for a NUL. A change an engine's timer handler makes on the
-calling thread is either wholly in the copy or wholly out of it.
+If another thread changes the string *while* the call is copying it, the
+copy can contain some of the changes and not others. The copy that libuv
+receives is still checked for a NUL. An engine's timer handler can also
+change the string on the calling thread. The copy then contains either all
+of that change or none of it.
 
 ## Listen and accept
 
@@ -124,14 +130,14 @@ calling thread is either wholly in the copy or wholly out of it.
 ```
 
 - `backlog` is how many connections the kernel may queue before you
-  accept them. It is a C `int`: from 2^31 on it is refused with
-  `backlog-out-of-range`.
-- `on-connection` is called with one argument: `#f` when a connection is
-  waiting, or a condition when listening failed.
+  accept them. The backlog is a C `int`, so passing 2^31 or more raises
+  `&uv-invalid-argument` with reason `backlog-out-of-range`.
+- `on-connection` is called with one argument. The argument is `#f` when a
+  connection is waiting, or a condition when listening failed.
 
-Inside `on-connection`, call `uv-accept!`. It answers a new, open TCP
-handle for that connection. The new handle is yours: read from it, write
-to it, and close it when you are done.
+Inside `on-connection`, call `uv-accept!`. `uv-accept!` returns a new, open
+TCP handle for that connection. The new handle belongs to you: read from
+it, write to it, and close it when you are done.
 
 ## Connect
 
@@ -140,11 +146,11 @@ to it, and close it when you are done.
 ```
 
 `on-connect` is called with `#f` when the connection is made, or with a
-condition when it failed. The verb itself answers the request record,
-which you can ignore.
+condition when the connection failed. `uv-tcp-connect!` itself returns the
+request record, which you can ignore.
 
-A connect to a port where nothing listens fails in the callback, not at
-the call:
+When nothing listens on the port, the connection fails in the callback,
+not at the call:
 
 ```scheme
 (import (rnrs) (libuv))
@@ -167,14 +173,14 @@ the call:
 (uv-loop-teardown! loop)
 ```
 
-It prints:
+The program prints:
 
 ```
 ECONNREFUSED
 ```
 
-The condition is an `&uv-errno-error`. Branch on its errno, a symbol such
-as `ECONNREFUSED` ([errors.md](errors.md)).
+The condition is an `&uv-errno-error`. Choose what to do from its errno,
+which is a symbol such as `ECONNREFUSED` (see [Errors](errors.md)).
 
 ## Reading
 
@@ -192,31 +198,32 @@ something happens on the stream:
 | `on-eof`   | none             | the peer finished sending                    |
 | `on-error` | `err`            | the read failed; `err` is a condition object |
 
-**`on-data` gets a fresh bytevector every time.** The bytes are copied
-out of the read buffer before your callback runs, so you can keep `bv`
-as long as you like. The data is the span from `start` up to, not
+**`on-data` receives a new bytevector every time.** The bytes are copied
+out of the read buffer before your callback runs, so you can keep `bv` as
+long as you like. The data is the span from `start` up to, but not
 including, `end`, like every R6RS range.
 
-**End of file is not an error.** It has its own callback, with no
-arguments, and is never wrapped in a condition.
+**End of file is not an error.** End of file has its own callback, which
+takes no arguments. End of file is never wrapped in a condition.
 
-**A read error does not close the stream.** It reaches `on-error` as a
-condition object, not as a raise. What to do next is your decision; most
-programs close the stream.
+**A read error does not close the stream.** The error is passed to
+`on-error` as a condition object. It is not raised. You decide what to do
+next. Most programs close the stream.
 
-**Nothing closes the stream for you.** Not EOF and not an error. Call
-[`uv-close!`](reference.md#uv-close-procedure) when you are done.
+**Nothing closes the stream for you.** Neither EOF nor an error closes the
+stream. Call [`uv-close!`](reference.md#uv-close-procedure) when you are
+done.
 
 [`uv-read-stop!`](reference.md#uv-read-stop-procedure) stops reading. The
 stream keeps its callbacks and its read buffer, so a later
-`uv-read-start!` picks up where it left off. Stopping a stream that is not
-reading does nothing. Stopping and starting is how you push back on a
-peer that sends faster than you can process: see
-[flow-control.md](flow-control.md).
+`uv-read-start!` continues from the point where reading stopped. Stopping
+a stream that is not reading does nothing. Stop and start reading to slow
+down a peer that sends faster than you can process.
+[Flow control](flow-control.md) describes how.
 
 The optional `buffer-size` sets the size of the stream's read buffer, in
-bytes. It defaults to 65536 and is fixed by the first start.
-[flow-control.md](flow-control.md) explains how to choose it.
+bytes. The default is 65536. The first start fixes the size.
+[Flow control](flow-control.md) explains how to choose the size.
 
 ## Writing
 
@@ -225,14 +232,15 @@ bytes. It defaults to 65536 and is fixed by the first start.
 (uv-write! stream bv start end on-complete)
 ```
 
-The first form writes the whole bytevector. The second writes the span
-from `start` up to, not including, `end`.
+The first form writes the whole bytevector. The second form writes the
+span from `start` up to, but not including, `end`.
 
-`on-complete` is called once, with `#f` when the write finished, or with a
-condition when it failed. The verb answers the request record.
+`on-complete` is called once. Its argument is `#f` when the write
+finished, or a condition when the write failed. `uv-write!` returns the
+request record.
 
-**`uv-write!` copies your bytes during the call.** Once it returns, the
-bytevector is yours again: change it, reuse it, or drop it.
+**`uv-write!` copies your bytes during the call.** After `uv-write!`
+returns, you can change the bytevector, reuse it, or discard it.
 
 ```scheme
 (let ((buf (string->utf8 "original")))
@@ -247,21 +255,21 @@ The server on the other end printed:
 original
 ```
 
-The copy runs at `memcpy` speed. On a threaded Chez, which is the only
-kind this library runs on, the whole call holds off other threads'
-garbage collections: the copy, and libuv's own write, which on an idle
-socket hands the kernel as much as it will take before returning. That
-matters only for single writes of a MiB or more. On macOS loopback it was
-0.2 to 0.9 ms for 1 MiB, and 2.4 to 4.4 ms for 4 MiB.
+The copy runs at `memcpy` speed. This library runs only on a threaded
+Chez. On a threaded Chez, the whole call delays the garbage collections of
+other threads. The call includes the copy and libuv's own write. On an
+idle socket, libuv's write passes to the kernel as many bytes as the
+kernel accepts, and only then returns. The delay matters only for single
+writes of a MiB or more. On macOS loopback the delay was 0.2 to 0.9 ms for
+1 MiB, and 2.4 to 4.4 ms for 4 MiB.
 
-A finished write means the bytes reached your own socket. It does not
-mean the peer has read them.
+A finished write means that the bytes reached your own socket. It does not
+mean that the peer has read the bytes.
 
-### Writing several pieces at once
+### Writing several pieces in one call
 
-`uv-write*!` sends a list of
-*segments* as one write. Each segment is a bytevector or a
-`(bv start end)` span.
+`uv-write*!` sends a list of *segments* as one write. Each segment is a
+bytevector or a `(bv start end)` span.
 
 ```scheme
 (let ((msg (string->utf8 "--hello--")))
@@ -275,8 +283,9 @@ mean the peer has read them.
               (lambda (err) (display (list 'write*-done err)) (newline))))
 ```
 
-From [this program](#a-program-with-every-verb) it prints, and the server
-receives:
+This fragment comes from [a complete program](#a-program-with-every-procedure).
+In that program the fragment prints the first line below, and the server
+receives the text in the second line:
 
 ```
 (write*-done #f)
@@ -285,16 +294,19 @@ receives:
 
 - All the segments are copied into one block during the call, and sent as
   one libuv write. You get **one** completion for the whole list.
-- The list must not be empty: `'()` is refused with `empty-segment-list`.
-- The list is read once. If another thread or an engine's timer handler
-  changes it once during the call, the write uses the list as it was, or
-  as the change left it, or refuses it. A span whose bytevector shrank
-  before the copy is refused with `segment-span-out-of-range`.
+- The list must not be empty: passing `'()` raises `&uv-invalid-argument`
+  with reason `empty-segment-list`.
+- The list is read once. Another thread or an engine's timer handler might
+  change the list once during the call. The call then writes the list as
+  it was before the change, or writes the list as it was after the change,
+  or raises a condition.
+- If the bytevector of a span became shorter before the copy, the call
+  raises `&uv-invalid-argument` with reason `segment-span-out-of-range`.
 
-> ⚠️ A list changed **more than once** during the call can be written as
-> a mix of its versions: bytes from no single version of your list reach
-> the peer. Do not change a segment list while another thread may be
-> writing it.
+> ⚠️ If a list changes **more than once** during the call, `uv-write*!` can
+> write a mix of the list's versions. The peer then receives bytes that
+> match no single version of your list. Do not change a segment list while
+> another thread may be writing it.
 
 ## Shutdown
 
@@ -304,27 +316,29 @@ receives:
 
 [`uv-shutdown!`](reference.md#uv-shutdown-procedure) closes the write side
 of the stream. The peer sees EOF. Your read side stays open, so you can
-still receive the peer's answer. `on-shutdown` gets `#f` or a condition.
+still receive the peer's reply. `on-shutdown` receives `#f` or a
+condition.
 
-In the first example the client shut down right after its write, and the
-server still got the bytes first, then EOF.
+In the first example, the client shut down immediately after its write.
+The server still received the bytes first, and then EOF.
 
-Shutdown does not close the handle. Close it too, usually from
+Shutdown does not close the handle. Close the handle too, usually from
 `on-shutdown`.
 
 ## Socket options
 
 [`uv-tcp-nodelay!`](reference.md#uv-tcp-nodelay-procedure) turns
-`TCP_NODELAY` on or off. It takes a boolean, not a number: Scheme's `0` is
-true, so `1` and `0` are refused with `enable-not-a-boolean`.
+`TCP_NODELAY` on or off. The argument is a boolean, not a number, because
+Scheme's `0` is true. Passing `1` or `0` raises `&uv-invalid-argument`
+with reason `enable-not-a-boolean`.
 
 ```scheme
 (uv-tcp-nodelay! client #t)
 ```
 
 [`uv-tcp-keepalive!`](reference.md#uv-tcp-keepalive-procedure) turns
-`SO_KEEPALIVE` on or off. To turn it on you must give the idle delay, in
-whole seconds, above 0 and below 2^32.
+`SO_KEEPALIVE` on or off. To turn it on, you must pass the idle delay. The
+delay is in whole seconds, above 0 and below 2^32.
 
 ```scheme
 (uv-tcp-keepalive! client #t 60)   ; on, after 60 idle seconds
@@ -333,14 +347,14 @@ whole seconds, above 0 and below 2^32.
 
 ## Socket and peer addresses
 
-Both verbs answer two values: the address as a string (or `#f`), and the
-port.
+Both of these procedures return two values: the address as a string (or
+`#f`), and the port.
 
 - [`uv-tcp-sockname-address`](reference.md#uv-tcp-sockname-address-procedure)
-  is this end's own address. A handle has one as soon as it is bound,
-  connected or not.
-- [`uv-tcp-peer-address`](reference.md#uv-tcp-peer-address-procedure) is
-  the other end's. It needs a connection.
+  returns the address of this end. A handle has this address as soon as it
+  is bound, whether or not it is connected.
+- [`uv-tcp-peer-address`](reference.md#uv-tcp-peer-address-procedure)
+  returns the address of the other end. This procedure needs a connection.
 
 ```scheme
 (import (rnrs) (libuv))
@@ -361,7 +375,7 @@ port.
 (uv-loop-teardown! loop)
 ```
 
-It prints:
+The program prints:
 
 ```
 EBADF
@@ -369,31 +383,34 @@ EBADF
 ENOTCONN
 ```
 
-A handle with no socket yet has no peer (`EBADF`), and nor does a bound
-one with no connection (`ENOTCONN`).
+A handle that has no socket yet has no peer (`EBADF`). A bound handle that
+has no connection has no peer either (`ENOTCONN`).
 
 ## The OS descriptor
 
-[`uv-fileno`](reference.md#uv-fileno-procedure) returns the descriptor the
-operating system knows a handle by: a file descriptor on Unix, and on
-Windows the socket's `SOCKET` as an integer. Use it to ask the kernel what
-libuv has no verb for, such as a socket option, from your own foreign
-call.
+[`uv-fileno`](reference.md#uv-fileno-procedure) returns the descriptor that
+the operating system uses to identify a handle. On Unix the descriptor is a
+file descriptor. On Windows it is the socket's `SOCKET` as an integer. Use
+the descriptor in your own foreign call, to ask the kernel for something
+that libuv has no procedure for, such as a socket option.
 
 - A TCP handle has a descriptor once it is bound or connected. Before
-  that, libuv has made no socket and the call raises `&uv-errno-error`
+  that, libuv has made no socket, and the call raises `&uv-errno-error`
   with errno `'EBADF`.
-- A handle that is closing or closed raises `&uv-handle-closed`.
-- The verb takes any handle. A kind with no descriptor, a timer for one,
-  raises `&uv-errno-error` with errno `'EINVAL`.
+- For a handle that is closing or closed, the call raises
+  `&uv-handle-closed`.
+- `uv-fileno` accepts any handle. For a kind of handle that has no
+  descriptor, such as a timer, the call raises `&uv-errno-error` with errno
+  `'EINVAL`.
 
-The descriptor still belongs to libuv. Read from it what you need, and
-leave the rest alone:
+The descriptor still belongs to libuv. Read what you need from the
+descriptor, and do nothing else with it:
 
-- Do not close it. The handle's close does that.
-- Do not keep it past the handle's close. The system gives the number to
-  the next file or socket it opens.
-- Do not read, write or accept on it yourself while libuv is watching it.
+- Do not close the descriptor. Closing the handle closes it.
+- Do not keep the descriptor after the handle closes. The system gives the
+  same number to the next file or socket that it opens.
+- Do not read, write or accept on the descriptor yourself while libuv is
+  watching it.
 
 ```scheme
 (import (rnrs) (libuv))
@@ -419,7 +436,7 @@ leave the rest alone:
 (uv-loop-teardown! loop)
 ```
 
-It prints:
+The program prints:
 
 ```
 EBADF
@@ -430,21 +447,22 @@ closed
 
 ## Closing
 
-[`uv-close!`](reference.md#uv-close-procedure) starts the close. The
-loop finishes it on its next run, and only then frees the handle's
-memory and its read buffer. Closing twice does nothing.
+[`uv-close!`](reference.md#uv-close-procedure) starts the close. The loop
+finishes the close on its next run. Only then does the loop free the
+handle's memory and its read buffer. Closing twice does nothing.
 
-A request still pending when you close its stream still gets its
-callback. What it gets depends on how far it got:
+If a request is still pending when you close its stream, the request's
+callback still runs. The argument of the callback depends on how far the
+request had progressed:
 
-- **A write still queued**, with bytes libuv has not yet handed to the
-  kernel, completes with `ECANCELED`. So do a pending shutdown and a
-  pending connect.
-- **A small write the kernel already took** completes with `#f`, even
-  when you close before its callback ran. The kernel already had its
-  bytes.
+- **A write that is still queued** has bytes that libuv has not yet passed
+  to the kernel. This write completes with `ECANCELED`. A pending shutdown
+  and a pending connect also complete with `ECANCELED`.
+- **A small write that the kernel already took** completes with `#f`, even
+  when you close before its callback ran. The kernel already had the
+  write's bytes.
 
-This program writes 16 MiB to a peer that never reads, then closes:
+This program writes 16 MiB to a peer that never reads, and then closes:
 
 ```scheme
 (display (list 'before (uv-stream-write-queue-size client))) (newline)
@@ -462,7 +480,7 @@ This program writes 16 MiB to a peer that never reads, then closes:
 (uv-run loop 'default)
 ```
 
-It prints:
+The program prints:
 
 ```
 (before 0)
@@ -470,18 +488,19 @@ It prints:
 (write-finished ECANCELED)
 ```
 
-> ⚠️ Closing a stream cancels the writes still queued on it. Each gets
-> `ECANCELED`, and the peer may never get the bytes that had not left. To be sure
-> everything was sent, close only after the last write's `on-complete`
-> has reported `#f`.
+> ⚠️ Closing a stream cancels the writes that are still queued on it. Each
+> of these writes completes with `ECANCELED`, and the peer may never
+> receive the bytes that had not left. To be sure that everything was sent,
+> close only after the last write's `on-complete` has reported `#f`.
 
-A verb on a closed stream raises `&uv-handle-closed`. It never touches
-the freed memory.
+A procedure called on a closed stream raises `&uv-handle-closed`. It never
+touches the freed memory.
 
-## A program with every verb
+## A program with every procedure
 
 The `uv-write*!` fragment under [Writing](#writing) comes from this
-program. It also sets the socket options and shows both ends' addresses.
+program. The program also sets the socket options and shows the addresses
+of both ends.
 
 ```scheme
 (import (rnrs) (libuv))
@@ -532,7 +551,7 @@ program. It also sets the socket options and shows both ends' addresses.
 (uv-loop-teardown! loop)
 ```
 
-It prints:
+The program prints:
 
 ```
 (server-sees 127.0.0.1)
@@ -542,53 +561,58 @@ It prints:
 (received hello, hello!)
 ```
 
-## Engines and stream verbs
+## Engines and stream procedures
 
-You can skip this section unless you run code inside Chez engines, which
-can pause a computation part way and resume it later, or never.
+You can skip this section unless you run code inside Chez engines. An
+engine can pause a computation before it finishes, and resume it later or
+never.
 
-An engine can run out of fuel in the middle of a stream verb. While it is
-paused, your scheduler might close the stream, hand the loop to another
-thread, or drop the engine for good. The verbs are built for that:
+An engine can run out of fuel in the middle of a stream procedure. While
+the engine is paused, your scheduler might close the stream, move the loop
+to another thread, or drop the engine permanently. The stream procedures
+are designed for these cases:
 
-- Each verb makes its checks, its allocation and its call into libuv in
-  one step that an engine cannot split.
-- A verb resumed after its stream was closed raises `&uv-handle-closed`,
-  and does not touch the stream.
-- A verb resumed after its loop moved to another thread raises
+- Each procedure makes its checks, its allocation and its call into libuv
+  in one step that an engine cannot split.
+- A procedure that is resumed after its stream was closed raises
+  `&uv-handle-closed`, and does not touch the stream.
+- A procedure that is resumed after its loop moved to another thread raises
   `&uv-wrong-thread`.
-- A verb whose engine is never resumed leaves nothing behind. Either it
-  had not begun, or libuv holds its request, and the request's completion
-  frees it.
+- A procedure whose engine is never resumed leaves nothing behind. Either
+  the procedure had not begun, or libuv holds its request. In the second
+  case, the completion of the request frees the request.
 
-`uv-tcp-connect!`, `uv-tcp-bind!`, `uv-listen!`, the address queries,
-`uv-tcp-nodelay!`, `uv-tcp-keepalive!`, the buffer-size verbs and
-`uv-fileno` make the same promises.
+These procedures make the same guarantees: `uv-tcp-connect!`,
+`uv-tcp-bind!`, `uv-listen!`, the address queries, `uv-tcp-nodelay!`,
+`uv-tcp-keepalive!`, the buffer-size procedures and `uv-fileno`.
 
-`make-uv-tcp` and `uv-accept!` make the same promises when resumed, but
-not when dropped. Each makes its handle in one step, and an engine
-dropped after that step leaves the handle made, registered on the loop,
-and never handed to you. You cannot close a handle you never got, so it
-stays open until the loop's teardown closes it.
+`make-uv-tcp` and `uv-accept!` make the same guarantees when they are
+resumed, but not when they are dropped. Each of them makes its handle in
+one step. If an engine is dropped after that step, the handle exists and is
+registered on the loop, but your program never receives it. You cannot
+close a handle that you never received, so the handle stays open until the
+loop's teardown closes it.
 
-> ⚠️ An engine dropped inside `uv-accept!` after its step leaves an
-> accepted connection your program never sees. It stays open until the
-> loop's teardown closes it.
+> ⚠️ An engine that is dropped inside `uv-accept!` after its step leaves
+> an accepted connection that your program never sees. The connection stays
+> open until the loop's teardown closes it.
 
-> ⚠️ An engine dropped while it is inside a callback leaves that callback
-> the way an escaping continuation does, and costs the same: its thread's
-> stack and a little heap, for good. [callbacks.md](callbacks.md) has the
-> numbers and the rules for resuming engines safely.
+> ⚠️ An engine that is dropped inside a callback leaves that callback in
+> the same way as an escaping continuation, and has the same cost. The
+> cost is stack space on its thread and a little heap memory, permanently.
+> [Callbacks](callbacks.md) lists the numbers, and describes the rules for
+> resuming engines safely.
 
-> ⚠️ `uv-close!` checks no thread. Do not hand a loop to another thread
-> while an engine is paused inside `uv-close!` on one of its handles: when
-> resumed, it would close the handle from a thread that does not own the
-> loop.
+> ⚠️ `uv-close!` does not check the thread. Do not move a loop to another
+> thread while an engine is paused inside `uv-close!` on one of the loop's
+> handles. When resumed, `uv-close!` would close the handle from a thread
+> that does not own the loop.
 
-## Mistakes the verbs refuse
+## Mistakes that raise a condition
 
-Each verb checks its arguments before it does anything, and raises
-`&uv-invalid-argument` with a reason symbol. Nothing is allocated.
+Each procedure checks its arguments before it does anything else. For a
+bad argument, the procedure raises `&uv-invalid-argument` with a reason
+symbol, and allocates nothing.
 
 ```scheme
 (import (rnrs) (libuv))
@@ -612,7 +636,7 @@ Each verb checks its arguments before it does anything, and raises
 (uv-loop-teardown! loop)
 ```
 
-It prints:
+The program prints:
 
 ```
 bad-address
@@ -624,16 +648,21 @@ empty-segment-list
 not-a-uv-stream
 ```
 
-A few more you may meet: `span-out-of-range` (a `uv-write!` span past the
-bytevector's end), `delay-out-of-range` (a keepalive delay of 0 or
-2^32 and above), `unknown-bind-flag`, `backlog-out-of-range`, and
-`not-a-uv-tcp` (a TCP verb given a pipe or another handle).
-[errors.md](errors.md) lists the condition types.
+You may also see these reasons:
+
+- `span-out-of-range`: a `uv-write!` span goes past the end of the
+  bytevector.
+- `delay-out-of-range`: a keepalive delay is 0, or is 2^32 or above.
+- `unknown-bind-flag`.
+- `backlog-out-of-range`.
+- `not-a-uv-tcp`: a TCP procedure was called with a pipe or another handle.
+
+[Errors](errors.md) lists the condition types.
 
 ## Read next
 
-- [flow-control.md](flow-control.md): buffers, the write queue, and
-  pausing reads.
-- [dns.md](dns.md): turning a host name into an address to connect to.
-- [callbacks.md](callbacks.md): what your callbacks may do.
-- [threads.md](threads.md): which thread may call these verbs.
+- [Flow control](flow-control.md): buffers, the write queue, and pausing
+  reads.
+- [DNS](dns.md): turning a host name into an address to connect to.
+- [Callbacks](callbacks.md): what your callbacks may do.
+- [Threads](threads.md): which thread may call these procedures.
