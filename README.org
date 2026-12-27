@@ -32,11 +32,12 @@ policies belong to the layers that you build on chez-libuv.
   each handle.
 - *Bytes are copied at the boundary.* Every read delivers a new
   bytevector, and every write copies its bytes before libuv receives them.
-  libuv keeps only the copy, so no Scheme object is shared with C.
+  libuv keeps only the copy, so libuv never holds a Scheme object.
 - *Errors have names.* libuv's error codes arrive as symbols
-  (~'ECONNREFUSED~) inside R6RS conditions. Every condition that the
-  binding itself raises is identified by its condition type
-  (~&uv-handle-closed~) or by a reason symbol (~'loop-running~).
+  (~'ECONNREFUSED~) inside R6RS conditions. When the binding itself
+  stops a call, the condition that it raises is identified by its
+  condition type (~&uv-handle-closed~) or by a reason symbol
+  (~'loop-running~).
 - *A blocked loop does not stall the collector.* A thread that waits in
   ~uv-run~ lets other Scheme threads collect garbage. Each loop belongs to
   one thread at a time: the thread that created the loop, or the thread
@@ -44,7 +45,7 @@ policies belong to the layers that you build on chez-libuv.
   ~&uv-wrong-thread~: every procedure that makes something on the loop,
   and every procedure on the loop's open handles except ~uv-close!~ and
   ~uv-async-send!~. Another thread wakes the loop with ~uv-async-send!~.
-- *Native calls are checked.* A procedure called on a closed handle or
+- *Native calls are checked.* A procedure that acts on a closed handle or
   loop raises ~&uv-handle-closed~ instead of touching freed memory. This
   is true even when an engine stops the procedure before it finishes.
   Closing a handle or a loop twice does nothing. A run raises
@@ -120,8 +121,8 @@ Chez needs ~src~ on its library path:
 CHEZSCHEMELIBDIRS=src chez --program your-script.sps
 #+end_src
 
-~make dev~ starts a REPL with the shim and the dependencies on the
-library path.
+~make dev~ builds the shim, then starts a REPL with the library and its
+test dependencies on the library path.
 
 #+begin_src scheme
 (import (rnrs) (libuv))
