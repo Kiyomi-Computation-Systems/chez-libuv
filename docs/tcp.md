@@ -493,8 +493,8 @@ The program prints:
 > receive the bytes that had not left. To be sure that everything was sent,
 > close only after the last write's `on-complete` has reported `#f`.
 
-A procedure called on a closed stream raises `&uv-handle-closed`. It never
-touches the freed memory.
+A stream or TCP procedure called on a closed stream raises
+`&uv-handle-closed`. It never touches the freed memory.
 
 ## A program with every procedure
 
