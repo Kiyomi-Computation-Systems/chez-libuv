@@ -13,39 +13,41 @@ DNS, child processes, pipes and signals.
 
 ⚠ *This is not a web server.*
 
-You can use this to /build/ a server like [[https://github.com/Kiyomi-Computation-Systems/chez-http-server][chez-http-server]], or anything that needs async I/O using
-libuv.
+You can use this library to /build/ a server such as [[https://github.com/Kiyomi-Computation-Systems/chez-http-server][chez-http-server]], or any program that needs
+asynchronous I/O through libuv.
 
-It is a thin, legible mirror of libuv. The API follows libuv's own verbs
-(~accept~, ~read-start~, ~write~, ~shutdown~, ~timer~, ~getaddrinfo~,
-~spawn~, ~close~) closely.
+chez-libuv is a thin layer that mirrors libuv. The names in the API follow
+libuv's own names (~accept~, ~read-start~, ~write~, ~shutdown~, ~timer~,
+~getaddrinfo~, ~spawn~, ~close~) closely.
 
-It is transport only. It parses nothing, only understands raw bytes, and
-has no connection-state or backpressure policy of its own. Those belong
-to layers built on top of it.
+chez-libuv is transport only. It parses nothing and handles only raw
+bytes. It has no policy for connection state or for backpressure. Those
+policies belong to the layers that you build on chez-libuv.
 
 * Why it is built this way
 
 - *Closing is explicit.* A handle stays open until you close it, and
-  callbacks run only inside ~uv-run~. No guardian or finalizer tears down
-  native state behind your back, so a handle's lifetime is visible in
-  your code.
-- *Bytes are copied at the boundary.* Every read delivers a fresh
-  bytevector, and every write copies its bytes before libuv sees them. No
-  Scheme object is shared with C while libuv holds it.
+  callbacks run only inside ~uv-run~. No guardian or finalizer releases
+  native state without your knowledge, so your code shows the lifetime of
+  each handle.
+- *Bytes are copied at the boundary.* Every read delivers a new
+  bytevector, and every write copies its bytes before libuv receives them.
+  libuv keeps only the copy, so no Scheme object is shared with C.
 - *Errors have names.* libuv's error codes arrive as symbols
-  (~'ECONNREFUSED~) inside R6RS conditions, and every refusal the binding
-  makes is named by condition type (~&uv-handle-closed~) or by a
-  reason symbol (~'loop-running~).
-- *A blocked loop does not stall the collector.* A thread waiting in
+  (~'ECONNREFUSED~) inside R6RS conditions. Every condition that the
+  binding itself raises is identified by its condition type
+  (~&uv-handle-closed~) or by a reason symbol (~'loop-running~).
+- *A blocked loop does not stall the collector.* A thread that waits in
   ~uv-run~ lets other Scheme threads collect garbage. Each loop belongs to
-  one thread at a time, the one that created it or last ran it. Every
-  verb that makes something on it, and every verb on its open handles
-  except ~uv-close!~ and ~uv-async-send!~, raises ~&uv-wrong-thread~ from
-  any other thread. ~uv-async-send!~ is how another thread wakes it.
-- *Native calls are checked.* A verb on a closed handle or loop raises
-  ~&uv-handle-closed~ instead of touching freed memory, even when an
-  engine stops it part way; closing one twice does nothing. A run raises
+  one thread at a time: the thread that created the loop, or the thread
+  that last ran it. From any other thread, these procedures raise
+  ~&uv-wrong-thread~: every procedure that makes something on the loop,
+  and every procedure on the loop's open handles except ~uv-close!~ and
+  ~uv-async-send!~. Another thread wakes the loop with ~uv-async-send!~.
+- *Native calls are checked.* A procedure called on a closed handle or
+  loop raises ~&uv-handle-closed~ instead of touching freed memory. This
+  is true even when an engine stops the procedure before it finishes.
+  Closing a handle or a loop twice does nothing. A run raises
   ~&uv-stack-exhausted~ instead of starting when its thread has less than
   128 KiB of C stack left.
 
@@ -57,7 +59,7 @@ to layers built on top of it.
 | ~(libuv loop)~    | Loops: run, stop, the cached clock, close and teardown           |
 | ~(libuv handle)~  | What every handle shares, socket buffer sizes, the OS descriptor |
 | ~(libuv timer)~   | One-shot and repeating timers                                    |
-| ~(libuv prepare)~ | Prepare handles: a callback on every turn of the loop            |
+| ~(libuv prepare)~ | Prepare handles: a callback on every iteration of the loop       |
 | ~(libuv tcp)~     | Bind, listen, accept, connect, nodelay, keepalive, addresses     |
 | ~(libuv stream)~  | Reads with backpressure, scalar and vectored writes, shutdown    |
 | ~(libuv pipe)~    | Pipes for child-process stdio                                    |
@@ -67,16 +69,17 @@ to layers built on top of it.
 | ~(libuv dns)~     | ~getaddrinfo~, ~getnameinfo~ and cancellation                    |
 
 There is no filesystem API, no UDP and no zero-copy I/O. Linux and macOS
-are supported; Windows is not.
+are supported. Windows is not supported.
 
 * Requirements
 
-- *Chez Scheme* 10.4.1 or later, threaded. That is Chez's default build:
-  anything not configured with ~--nothreads~. A non-threaded Chez is
-  refused at import, with a message saying so.
-- *libuv 1.48.0* or later in the 1.x series, as a system package
-  ~pkg-config~ can see (~brew install libuv~, Ubuntu 24.04's
-  ~libuv1-dev~). Without one, or when the system's libuv is older than
+- *Chez Scheme* 10.4.1 or later, threaded. Threaded is Chez's default
+  build: any Chez that was not configured with ~--nothreads~ is threaded.
+  On a non-threaded Chez the import fails, with a message that states the
+  reason.
+- *libuv 1.48.0* or later in the 1.x series, as a system package that
+  ~pkg-config~ can find (~brew install libuv~, or ~libuv1-dev~ on Ubuntu
+  24.04). If there is no system libuv, or the system libuv is older than
   1.48.0, the build uses the pinned libuv in ~vendor/libuv~.
 - A C compiler and ~make~. Building the vendored libuv also needs ~cmake~.
 
@@ -90,23 +93,24 @@ make build
 
 ~make build~ compiles the small C shim and generates
 ~src/libuv/private/config.sls~, which records absolute paths for /this/
-machine. That file is not in the repository, so every clone runs
-~make build~ once before ~(import (libuv))~ resolves. Run it again after
-every upgrade: a shim built from older sources fails the import with
-~&uv-shim-unavailable~. ~make help~ lists every target, and
-[[file:docs/building.md][docs/building.md]] covers acquisition paths,
-~CHEZ_LIBUV_SHIM~ and release builds.
+machine. That file is not in the repository, so every clone must run
+~make build~ once before ~(import (libuv))~ works. Run ~make build~ again
+after every upgrade, because a shim built from older sources makes the
+import fail with ~&uv-shim-unavailable~. ~make help~ lists every target.
+[[file:docs/building.md][docs/building.md]] describes the acquisition
+paths, ~CHEZ_LIBUV_SHIM~ and release builds.
 
-The shim and ~config.sls~ are per-machine build products, so a copy of
+The shim and ~config.sls~ are build products for one machine, so a copy of
 the sources alone cannot load. A project that depends on chez-libuv
-through Akku gets them from its install hook, ~scripts/akku-install~,
-which ~akku install~ runs before it installs the libraries: it builds a
-release shim into the project's ~.akku/ffi~ against the libuv pkg-config
-finds, and writes ~config.sls~ naming it.
-[[file:docs/installing.md#akku][docs/installing.md]] has the lines a
-project's ~Akku.manifest~ needs to run it, and what each failure says. Akku
-also manages the test suites' Scheme dependency (~chez-srfi~); ~(libuv)~
-itself depends on nothing beyond ~(rnrs)~.
+through Akku gets both files from chez-libuv's install hook,
+~scripts/akku-install~. ~akku install~ runs the hook before it installs
+the libraries. The hook builds a release shim into the project's
+~.akku/ffi~ against the libuv that pkg-config finds, and writes a
+~config.sls~ that contains the path of that shim.
+[[file:docs/installing.md#akku][docs/installing.md]] lists the lines that a
+project's ~Akku.manifest~ needs to run the hook, and describes the message
+of each failure. Akku also manages the Scheme dependency of the test
+suites (~chez-srfi~). ~(libuv)~ itself depends on nothing except ~(rnrs)~.
 
 * Use
 
@@ -116,7 +120,8 @@ Chez needs ~src~ on its library path:
 CHEZSCHEMELIBDIRS=src chez --program your-script.sps
 #+end_src
 
-~make dev~ starts a REPL with everything wired.
+~make dev~ starts a REPL with the shim and the dependencies on the
+library path.
 
 #+begin_src scheme
 (import (rnrs) (libuv))
@@ -138,38 +143,40 @@ CHEZSCHEMELIBDIRS=src chez --program your-script.sps
 (uv-loop-teardown! loop)
 #+end_src
 
-[[file:docs/quickstart.md][docs/quickstart.md]] walks through an echo
-server and client on one loop, and the three rules every program here
-depends on.
+[[file:docs/quickstart.md][docs/quickstart.md]] builds an echo server and
+a client on one loop, step by step. It also explains the three rules that
+every program using this library depends on.
 
 * Test
 
-~make test~ runs the default suites; the root-only and threading-stress
-suites have targets of their own (~make help~). On Linux,
-~make HAVE_PKG=no test-memory~ runs the suites under Valgrind, which is
-the memory gate; on macOS the same target uses AddressSanitizer, which
-checks addresses but not leaks. On a Guix host, ~scripts/guix-env make test~
-runs them in a pinned container. CI runs on Linux; macOS is tested locally.
+~make test~ runs the default suites. The root-only suites and the
+threading-stress suites have their own targets (see ~make help~). On
+Linux, ~make HAVE_PKG=no test-memory~ runs the suites under Valgrind. That
+run is the memory gate. On macOS the same target uses AddressSanitizer,
+which checks addresses but not leaks. On a machine with Guix,
+~scripts/guix-env make test~ runs the suites in a pinned container. CI
+runs on Linux, and macOS is tested locally.
 [[file:docs/building.md][docs/building.md]] describes each gate, and
-[[file:CONTRIBUTING.md][CONTRIBUTING.md]] the test discipline.
+[[file:CONTRIBUTING.md][CONTRIBUTING.md]] describes the test discipline.
 
 * Documentation
 
 The guides start at [[file:docs/README.md][docs/README.md]]. ~make site~
-renders them into ~build/site/~, the pages published on GitHub Pages.
+renders the guides into ~build/site/~. GitHub Pages publishes the same
+pages.
 
 | [[file:docs/installing.md][Installing]]             | What you need, building the shim, importing ~(libuv)~             |
-| [[file:docs/quickstart.md][Quickstart]]             | An echo server start to finish, and the rules that make it work   |
+| [[file:docs/quickstart.md][Quickstart]]             | A complete echo server, and the rules that make it work           |
 | [[file:docs/loops.md][The event loop]]              | Making, running, stopping and tearing down a loop                 |
 | [[file:docs/callbacks.md][Callbacks]]               | What a callback may do, raises, escapes and engines               |
-| [[file:docs/threads.md][Threads]]                   | One thread per loop, handing a loop over, async wakeups           |
+| [[file:docs/threads.md][Threads]]                   | One thread per loop, moving a loop to a thread, async wakeups     |
 | [[file:docs/timers.md][Timers]]                     | One-shot and repeating timers                                     |
-| [[file:docs/prepare.md][Prepare handles]]           | A callback on every turn of the loop                              |
+| [[file:docs/prepare.md][Prepare handles]]           | A callback on every iteration of the loop                         |
 | [[file:docs/tcp.md][TCP and streams]]               | Listening, connecting, reading and writing                        |
 | [[file:docs/flow-control.md][Flow control]]         | Buffers, the write queue, pausing reads                           |
 | [[file:docs/processes.md][Processes and pipes]]     | Running a child and talking to it                                 |
 | [[file:docs/signals.md][Signals]]                   | Catching signals on the loop                                      |
-| [[file:docs/dns.md][DNS]]                           | Names to addresses and back                                       |
+| [[file:docs/dns.md][DNS]]                           | Names to addresses, and addresses to names                        |
 | [[file:docs/errors.md][Errors]]                     | Every condition the library raises                                |
 | [[file:docs/reference.md][API reference]]           | Every exported binding, checked against the source                |
 | [[file:docs/building.md][Building and testing]]     | Acquisition paths, release builds, test gates, the docs site      |
@@ -183,8 +190,8 @@ vulnerabilities privately.
 
 * License
 
-BSD 3-Clause; see [[file:LICENSE][LICENSE]]. Third-party components and
-their licenses are listed in [[file:NOTICE][NOTICE]].
+BSD 3-Clause. See [[file:LICENSE][LICENSE]]. [[file:NOTICE][NOTICE]]
+lists third-party components and their licenses.
 
 -----
 
