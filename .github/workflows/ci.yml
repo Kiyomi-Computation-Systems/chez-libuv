@@ -1,6 +1,6 @@
 name: CI
 
-# Two jobs, both Linux, deliberately. Linux is the gate for every memory
+# Three jobs, all Linux, deliberately. Linux is the gate for every memory
 # claim: LeakSanitizer does not exist on macOS/ARM64, so a green macOS run is
 # no evidence of no leaks -- only Valgrind on Linux can support that claim.
 #
@@ -17,7 +17,8 @@ name: CI
 # pinned vendored submodule. Nothing here treats the vendored path as an
 # afterthought -- it is the only path on a host without pkg-config.
 # The second job runs the pkg-config path against the libuv floor itself,
-# Ubuntu 24.04's 1.48.
+# Ubuntu 24.04's 1.48. The third runs the vendored path and the memory gate
+# on arm64.
 
 on:
   push:
@@ -302,3 +303,73 @@ jobs:
 
       - name: Test (pkg-config path)
         run: make test
+
+  arm64:
+    name: linux arm64 (vendored + valgrind)
+    # The first job's image on the other architecture. What differs there is
+    # what this job is for: struct layouts and the sizes the callback and
+    # escape rows measure, Valgrind's verdict on blocks a forked child holds
+    # when it exits before exec (x86_64 has shown them at zero), and the
+    # suppression for the block Chez strands on a callback escape, whose size
+    # depends on the platform's jmp_buf. It runs the vendored build, its
+    # suite, and the memory gate. The docs, archive, root and release checks
+    # do not depend on the architecture, and stay in the first job.
+    runs-on: ubuntu-26.04-arm
+    # A Chez-cache miss builds Chez from source, as in the first job. The
+    # cache key names the architecture, so this job keeps its own entry.
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - name: Install toolchain
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends \
+            valgrind cmake pkg-config build-essential
+
+      - uses: ./.github/actions/pinned-chez
+        with:
+          chez-version: ${{ env.CHEZ_FLOOR_VERSION }}
+
+      - name: Report versions
+        run: |
+          echo "arch:     $(uname -m)"
+          echo "chez:     $(scheme --version 2>&1)"
+          echo "valgrind: $(valgrind --version)"
+          echo "cmake:    $(cmake --version | head -1)"
+          echo "cc:       $(cc --version | head -1)"
+
+      # What this job is for, checked rather than assumed: a label that came
+      # to mean another architecture would otherwise run the first job twice.
+      - name: Assert the runner is arm64
+        run: |
+          arch="$(uname -m)"
+          if [ "$arch" != aarch64 ]; then
+            echo "::error::this job is for arm64, and the runner is $arch" >&2
+            exit 1
+          fi
+
+      - name: Check dependency pins agree
+        run: make check-pins
+
+      - name: Scheme dependencies
+        run: make deps
+
+      - name: Build vendored libuv
+        run: make HAVE_PKG=no vendor
+
+      - name: Build (vendored path)
+        run: make HAVE_PKG=no build
+
+      - name: Test (vendored path)
+        run: make HAVE_PKG=no test
+
+      # As in the first job: the gate's green is evidence only once this run
+      # has seen the same recipe fail on planted defects.
+      - name: Verify the memory gate fails on planted defects
+        run: make HAVE_PKG=no check-memory-gate
+
+      - name: Memory (valgrind)
+        run: make HAVE_PKG=no test-memory
