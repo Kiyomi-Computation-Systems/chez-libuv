@@ -1,8 +1,9 @@
 # Callbacks
 
-A callback is a procedure you hand the library, for it to call later:
-when a timer comes due, when bytes arrive, when a close finishes. It runs
-inside `uv-run`, on the loop's thread, and nowhere else.
+A callback is a procedure that you pass to the library, for the library to
+call later: when a timer is due, when bytes arrive, or when a close
+finishes. A callback runs inside `uv-run`, on the loop's thread, and nowhere
+else.
 
 ```scheme
 (import (rnrs) (libuv))
@@ -20,7 +21,7 @@ inside `uv-run`, on the loop's thread, and nowhere else.
 (uv-loop-teardown! loop)
 ```
 
-It prints:
+The program prints:
 
 ```
 1. the timer is started
@@ -30,24 +31,26 @@ It prints:
 
 ## When a callback runs
 
-Only inside [`uv-run`](reference.md#uv-run-procedure), or inside a
-teardown, which runs the loop to finish its closes. Never in the middle
-of your own code. Even a timer with no delay waits for the loop to run.
+A callback runs only inside [`uv-run`](reference.md#uv-run-procedure), or
+inside a teardown, which runs the loop to finish its closes. A callback never
+runs in the middle of your own code. Even a timer with no delay waits for the
+loop to run.
 
-So a callback can rely on this: nothing else on its loop runs at the same
-time. Callbacks on one loop run one after another, on one thread
+A callback can therefore rely on one fact: nothing else on its loop runs at
+the same time. Callbacks on one loop run one after another, on one thread
 ([threads.md](threads.md)).
 
-What each callback receives depends on what called it. Each page says:
-[timers.md](timers.md), [prepare.md](prepare.md), [tcp.md](tcp.md),
-[processes.md](processes.md),
-[signals.md](signals.md), [dns.md](dns.md), and
+The arguments that a callback receives depend on what called it. These pages
+describe them: [timers.md](timers.md), [prepare.md](prepare.md),
+[tcp.md](tcp.md), [processes.md](processes.md), [signals.md](signals.md),
+[dns.md](dns.md), and
 [threads.md](threads.md#wake-a-loop-from-another-thread) for async
 handles.
 
-Inside a callback you may use the loop and its handles freely: start and
-stop timers, write, close. You may not run, close or tear down the loop
-itself. It is already running, so each of those is refused
+Inside a callback you may use the loop and its handles freely: you may start
+and stop timers, write, and close handles. You may not run, close or tear
+down the loop itself. The loop is already running, so each of those calls
+raises a condition
 ([threads.md](threads.md#one-call-inside-a-loop-at-a-time)).
 
 ## A callback ends by returning
@@ -55,30 +58,30 @@ itself. It is already running, so each of those is refused
 Let every callback return. To end the run early, do one of two things:
 
 - **Call [`uv-stop!`](reference.md#uv-stop-procedure).** The run ends after
-  the current turn, and `uv-run` returns.
+  the current iteration, and `uv-run` returns.
 - **Raise.** The run ends, and `uv-run` raises
   ([below](#when-a-callback-raises)).
 
-Do not leave a callback any other way. A continuation that jumps out of
-it leaves the loop broken ([below](#escapes)).
+Do not leave a callback in any other way. A continuation that jumps out of a
+callback leaves the loop broken ([below](#escapes)).
 
 ## When a callback raises
 
-Your callback is called from libuv's C code. A Scheme raise must not
-unwind through C, so the library catches every raise at the edge of the
-callback. Then:
+libuv's C code calls your callback. A Scheme raise must not unwind through C,
+so the library catches every raise before it leaves the callback. Then:
 
-1. It stores the first raise of the run.
-2. It stops the loop. Other callbacks already due in this turn still run.
-3. `uv-run` returns by raising what it stored.
+1. The library stores the first raise of the run.
+2. The library stops the loop. Other callbacks that are already due in this
+   iteration still run.
+3. `uv-run` ends by raising what the library stored.
 
-What `uv-run` raises is your condition combined with
-[`&uv-callback-error`](reference.md#uv-callback-error-condition-type). So a
-`guard` for your own condition type matches it, and so does one for
-`uv-callback-error?`.
+`uv-run` raises your condition combined with
+[`&uv-callback-error`](reference.md#uv-callback-error-condition-type). A
+`guard` for your own condition type therefore matches it, and so does a
+`guard` for `uv-callback-error?`.
 
 If you raised something that is not a condition, `uv-run` raises a plain
-`&uv-callback-error`. `uv-callback-error-cause` answers what you raised:
+`&uv-callback-error`. `uv-callback-error-cause` returns what you raised:
 
 ```scheme
 (define loop (make-uv-loop))
@@ -96,7 +99,7 @@ If you raised something that is not a condition, `uv-run` raises a plain
 (uv-loop-teardown! loop)
 ```
 
-It prints:
+The program prints:
 
 ```
 (cause out-of-patience)
@@ -106,22 +109,23 @@ It prints:
 A raise closes nothing. The timer is still open and still repeating. You
 decide what to do: run the loop again, or tear it down.
 
-**Raises after the first.** If more callbacks raise in the same run, the
-first one is still what `uv-run` raises. The rest wait in
-[`uv-loop-deferred-errors`](reference.md#uv-loop-deferred-errors-procedure),
-oldest first. Read them before you run or close the loop again
+**Raises after the first.** If more callbacks raise in the same run, `uv-run`
+still raises the first one. The library keeps the others, and
+[`uv-loop-deferred-errors`](reference.md#uv-loop-deferred-errors-procedure)
+returns them, oldest first. Read them before you run or close the loop again
 ([loops.md](loops.md#deferred-errors) has an example).
 
-**Raises during a teardown.** A teardown runs callbacks too: close
-callbacks, and the last completions of requests. If one raises, the
-teardown still finishes, then raises the first such raise.
+**Raises during a teardown.** A teardown also runs callbacks: close
+callbacks, and the last completions of requests. If one of them raises, the
+teardown still finishes, and then raises the first such raise.
 
 ## Raises from the body of call-with-uv-loop
 
 [`call-with-uv-loop`](reference.md#call-with-uv-loop-procedure) tears its
-loop down on the way out, and lets a raise from its body through
-unchanged, unless the teardown raises too ([below](#when-the-teardown-raises)).
-A guard outside sees your own condition, not a wrapped one:
+loop down when control leaves its body. A raise from the body passes through
+unchanged, unless the teardown raises too
+([below](#when-the-teardown-raises)). A guard outside receives your own
+condition, not a wrapped condition:
 
 ```scheme
 (define kept #f)
@@ -140,33 +144,33 @@ A guard outside sees your own condition, not a wrapped one:
 (newline)
 ```
 
-It prints:
+The program prints:
 
 ```
 (caught the body gave up callback-error? #f)
 (loop-open #f)
 ```
 
-The body runs once. That has a few effects you may notice:
+The body runs once. That has a few effects that you may notice:
 
-- A `guard` whose clauses do not match the body's condition tests them
-  twice. A handler between that guard and the body sees the condition
+- A `guard` whose clauses do not match the body's condition tests its clauses
+  twice. A handler between that guard and the body receives the condition
   twice.
-- A handler that answers the raise by re-entering the body, to retry it,
-  gets the same raise once more, and after that
+- If a handler responds to the raise by re-entering the body, to retry it,
+  the handler gets the same raise once more. After that, it gets
   [`&uv-handle-closed`](reference.md#uv-handle-closed-condition-type).
   To retry, call `call-with-uv-loop` again.
 - A handler that returns from a `raise` (not `raise-continuable`) is
-  called once more, with the `&non-continuable` condition R6RS raises
-  for that.
+  called once more, with the `&non-continuable` condition that R6RS raises
+  for such a return.
 
 ### When the teardown raises
 
-The teardown on the way out runs callbacks too: close callbacks, and the
-last completions of requests. If one of them raises, the teardown raises
-it, as `uv-loop-teardown!` does. That raise is what leaves
-`call-with-uv-loop`. It takes the place of the body's return value, or of
-the body's own raise:
+The teardown at the end of `call-with-uv-loop` also runs callbacks: close
+callbacks, and the last completions of requests. If one of them raises, the
+teardown raises it, as `uv-loop-teardown!` does. `call-with-uv-loop` then
+raises that raise. It replaces the body's return value, or the body's own
+raise:
 
 ```scheme
 (define (describe e)
@@ -195,30 +199,32 @@ the body's own raise:
 (newline)
 ```
 
-It prints:
+The program prints:
 
 ```
 (raised (callback-error close-failed))
 (raised (callback-error close-failed))
 ```
 
-In both, the body's result is lost: `'body-value` and `'body-failed` never
-reach the guard. If you need the body's result whatever happens, keep
-close callbacks from raising.
+In both cases the body's result is lost: `'body-value` and `'body-failed`
+never reach the guard. If you always need the body's result, make sure that
+close callbacks do not raise.
 
-One exit is different. When the body was left from inside one of the
-loop's callbacks, by an escape or an engine's suspension, the teardown
-still runs, but a raise from it is kept in, not raised.
+One exit is different. An escape or an engine's suspension can leave the body
+from inside one of the loop's callbacks. The teardown still runs in that
+case, but if the teardown raises, `call-with-uv-loop` does not pass that
+raise on.
 
 ## Escapes
 
 An *escape* is a continuation that leaves a callback without returning
-from it: calling a continuation captured outside, for instance.
+from it. An example is a call to a continuation that was captured outside the
+callback.
 
-libuv was in the middle of a turn when it called your callback. Only the
-callback's return lets it finish that turn. After an escape, nothing can.
-So the library keeps the loop marked as running, to stop anything from
-touching it.
+libuv was in the middle of an iteration when it called your callback. libuv
+can finish that iteration only when the callback returns. After an escape,
+nothing can finish the iteration. The library therefore keeps the loop marked
+as running, so that no call can run, close or tear down the loop.
 
 ```scheme
 (define loop (make-uv-loop))
@@ -238,20 +244,20 @@ touching it.
 (newline)
 ```
 
-It prints:
+The program prints:
 
 ```
 escaped
 (run loop-running teardown loop-running)
 ```
 
-> ⚠️ **An escape from a callback breaks its loop for good.** `uv-run`,
-> `uv-loop-close!` and `uv-loop-teardown!` refuse the loop with
-> `'loop-running` from then on. Its handles are never closed and its
-> memory is never freed.
+> ⚠️ **An escape from a callback breaks its loop permanently.** From then on,
+> `uv-run`, `uv-loop-close!` and `uv-loop-teardown!` raise
+> `&uv-invalid-argument` with reason `'loop-running` for that loop. The
+> loop's handles are never closed, and the loop's memory is never freed.
 
-**The exception is `call-with-uv-loop`.** It still tears its own loop
-down when an escape leaves its body:
+**The exception is `call-with-uv-loop`.** `call-with-uv-loop` still tears its
+own loop down when an escape leaves its body:
 
 ```scheme
 (define kept #f)
@@ -270,7 +276,7 @@ down when an escape leaves its body:
 (newline)
 ```
 
-It prints:
+The program prints:
 
 ```
 (left-from-a-callback loop-open #f)
@@ -278,18 +284,18 @@ It prints:
 
 > ⚠️ **Do not escape from a close callback**, even inside
 > `call-with-uv-loop`. libuv closes handles in batches, and an escape
-> from one close callback strands the rest of its batch. The teardown
-> cannot finish, and the loop is left marked running, with its memory
-> never freed.
+> from one close callback leaves the rest of its batch unfinished. The
+> teardown cannot finish. The loop stays marked as running, and its memory
+> is never freed.
 
 ## What an escape costs
 
-Even when the loop is torn down, an escape costs its thread something it
-does not get back.
+Even when the loop is torn down, an escape costs its thread resources that
+the thread does not get back.
 
-**Stack.** The C frames of the run you left stay on the thread's stack
-for as long as the thread lives. How much depends on the kind of
-callback you left:
+**Stack.** The C frames of the run that you left stay on the thread's stack
+for as long as the thread lives. The amount of stack depends on the kind of
+callback that you left:
 
 | Callback left                     | Stack left behind, per escape            |
 |:----------------------------------|:-----------------------------------------|
@@ -297,56 +303,61 @@ callback you left:
 | One libuv calls while polling for I/O: a read, connect, accept, async wake, signal, child's exit, or a request's completion | 34,352 bytes on macOS arm64; 22,272 on Linux arm64 |
 
 Polling callbacks cost more because libuv's poll keeps an array of events
-in its frame, and that frame stays too. A write's completion is that kind
-when the poll finished the write.
+in its frame, and that frame stays on the stack too. The completion callback
+of a write is a polling callback when the poll finished the write.
 
-Measured, before the library checked for it:
+These results were measured before the library checked how much stack was
+left:
 
 - On Linux, 16,000 to 24,000 timer escapes filled an 8 MB stack, and the
   process died with `SIGSEGV`. A thread made with `fork-thread` held
-  16,000.
+  16,000 timer escapes.
 - On macOS arm64 the main thread held 20,000 timer escapes. A thread made
-  with `fork-thread` gets only 512 KiB of stack: its 1,430th timer escape
+  with `fork-thread` gets only 512 KiB of stack, and its 1,430th timer escape
   crashed it.
-- Escapes from polling callbacks fill a stack far sooner. An 8 MB stack
-  held 242 of them on macOS and 375 on Linux. A macOS `fork-thread`
-  thread held 14.
+- Far fewer escapes from polling callbacks fill a stack. An 8 MB stack held
+  242 of them on macOS and 375 on Linux. A macOS `fork-thread` thread held
+  14.
 
-So the library now refuses a run when its thread is short of stack:
-`uv-run` raises
+The library therefore checks the stack before each run. When the thread has
+too little stack left, `uv-run` raises
 [`&uv-stack-exhausted`](reference.md#uv-stack-exhausted-condition-type)
-instead of crashing ([loops.md](loops.md#stack-headroom)). Under that
-check a macOS `fork-thread` thread holds 12 escapes from polling
-callbacks, or 1,152 from timers, before its runs are refused.
+instead of crashing ([loops.md](loops.md#stack-headroom)). With that check, a
+macOS `fork-thread` thread holds 12 escapes from polling callbacks, or 1,152
+escapes from timers, before `uv-run` raises this condition.
 
-**Heap.** Each call from C into Scheme gets a small block of memory,
-freed when the call returns. An escape never returns, so its block stays
-allocated until the process exits: 312 bytes an escape on Linux arm64,
-200 on x86-64. Ending the thread does not free it.
+**Heap.** Each call from C into Scheme gets a small block of memory, which
+is freed when the call returns. After an escape the call never returns, so
+its block stays allocated until the process exits. Each escape keeps 312
+bytes on Linux arm64, and 200 bytes on x86-64. Ending the thread does not
+free the block.
 
-A raise costs none of this. The library catches it inside the callback,
-which then returns.
+A raise has none of these costs. The library catches the raise inside the
+callback, and the callback then returns.
 
-> ⚠️ **The check sees only runs the library makes.** C code that a
-> callback calls on its own, or another library's callback that a
-> continuation escapes, uses the same stack unseen. A thread that runs out
-> anyway gets a Scheme error, "invalid memory reference", on a stack that
-> is still full. Do not catch it and carry on: the handler can fault
-> again, or hang the whole process at the next garbage collection, with
-> no message. That is Chez's behaviour, with or without libuv.
+> ⚠️ **The check covers only the runs that this library makes.** Other C
+> frames use the same stack, and the check does not see them. Such frames
+> come from C code that a callback calls directly, or from another library's
+> callback that a continuation escapes. A thread that still runs out of stack
+> gets a Scheme error, "invalid memory reference", while its stack is still
+> full. Do not catch that error and continue. The handler can fault again, or
+> can hang the whole process at the next garbage collection, with no message.
+> This is Chez's behaviour, with or without libuv.
 
-If you leave callbacks by continuation as a habit, do it on a thread you
-can end, and end it when `&uv-stack-exhausted` arrives.
+If your program regularly leaves callbacks by continuation, do it on a thread
+that you can end. End that thread when it gets `&uv-stack-exhausted`.
 
 ## Engines inside callbacks
 
 A Chez engine runs a computation for a slice of time, then suspends it.
-If the slice runs out while a callback is running, the callback is
-suspended in the middle, with libuv's turn around it.
+If the slice ends while a callback is running, the callback is suspended
+before it finishes. The libuv iteration that called the callback is also
+unfinished.
 
-That is not an escape: the engine can be resumed, and then the callback
-returns as usual. While the engine is suspended, the loop stays marked
-running, so nothing can run, close or free it under the engine.
+That suspension is not an escape. The engine can be resumed, and then the
+callback returns as usual. While the engine is suspended, the loop stays
+marked as running, so nothing can run, close or free the loop during that
+time.
 
 ```scheme
 (import (chezscheme) (libuv))
@@ -379,7 +390,7 @@ running, so nothing can run, close or free it under the engine.
 (uv-loop-teardown! loop)
 ```
 
-It prints:
+The program prints:
 
 ```
 (run-finished #f refused-while-suspended loop-running)
@@ -387,80 +398,82 @@ It prints:
 
 ### The safe resume order
 
-Callbacks on one thread nest: each is entered from C, and returns by
-jumping back to the C frame that entered it. That jump abandons every
-callback entered after it, on the same thread, that has not returned yet.
-An abandoned callback can never return.
+Callbacks on one thread nest. C code enters each callback, and the callback
+returns by jumping back to the C frame that entered it. That jump abandons
+every callback that was entered after it on the same thread and has not
+returned yet. An abandoned callback can never return.
 
-So you may resume an engine suspended inside a callback only when all of
-these hold:
+You may therefore resume an engine that is suspended inside a callback only
+when all of these statements are true:
 
-1. You resume it on the same thread it ran on.
+1. You resume the engine on the same thread that it ran on.
 2. Every callback entered on that thread since the engine was suspended
    has returned.
 3. No callback that was already running when you started the engine has
    returned yet.
 
 The example above is safe: the engine was started outside any callback,
-and resumed outside any callback. Starting and resuming an engine within
-one call of the same callback is safe too.
+and resumed outside any callback. It is also safe to start and resume an
+engine within one call of the same callback.
 
 Three cases break the order:
 
-- **Two engines suspended inside callbacks.** Resume the later one first.
-  Resumed the other way, the earlier one finishes its run, but the later
-  one's callback is abandoned, and resuming it raises the error below.
-- **An engine started inside a callback that has since returned.** Say a
-  scheduler starts an engine from its own timer callback, and lets that
-  callback return while the engine is suspended. Resuming the engine
-  raises the error, wherever you resume it.
-- **An engine resumed from inside a callback entered after it was
-  suspended.** The engine finishes its run, but the callback you resumed
-  it from is abandoned, and the `uv-run` that callback was part of raises
-  the error.
+- **Two engines suspended inside callbacks.** Resume the engine that was
+  suspended later first. If you resume the earlier engine first, the earlier
+  engine finishes its run, but the later engine's callback is abandoned.
+  Resuming the later engine then raises the error below.
+- **An engine started inside a callback that has since returned.** For
+  example, a scheduler starts an engine from its own timer callback, and that
+  callback returns while the engine is suspended. Resuming the engine raises
+  the error, wherever you resume it.
+- **An engine resumed from inside a callback entered after the engine was
+  suspended.** The engine finishes its run, but the callback that you resumed
+  it from is abandoned. The `uv-run` that called that callback raises the
+  error.
 
-Resumed on another thread, an engine runs the rest of its callback there,
-and its return then raises the same error. A thread-checked verb that
-callback calls there raises
-[`&uv-wrong-thread`](reference.md#uv-wrong-thread-condition-type); an
-unchecked one, such as `uv-close!`, runs on the wrong thread
+If you resume an engine on another thread, the engine runs the rest of its
+callback on that thread. The callback's return then raises the same error. If
+the callback calls a thread-checked procedure there, that procedure raises
+[`&uv-wrong-thread`](reference.md#uv-wrong-thread-condition-type). An
+unchecked procedure, such as `uv-close!`, runs on the wrong thread
 ([threads.md](threads.md#the-wrong-thread)).
 
-> ⚠️ **Resuming in the wrong order breaks a loop for good.** The run
-> raises Chez's "attempt to return to stale foreign context", and its
-> loop is left marked running, as an escape leaves it. Each abandoned
+> ⚠️ **Resuming in the wrong order breaks a loop permanently.** The run
+> raises Chez's "attempt to return to stale foreign context". The run's loop
+> stays marked as running, as it does after an escape. Each abandoned
 > callback also keeps its heap block until the process exits.
 
 ### What engines cost
 
-- An engine resumed while its callback still nests costs nothing.
-- An engine dropped while it is suspended inside a callback, never
-  resumed, costs what an escape costs: stack and heap
-  ([above](#what-an-escape-costs)). Its loop stays marked running.
+- Resuming an engine while its callback still nests costs nothing.
+- An engine that is dropped while it is suspended inside a callback, and
+  never resumed, costs the same as an escape: stack and heap
+  ([above](#what-an-escape-costs)). Its loop stays marked as running.
 - An abandoned callback costs its heap block, whether its engine is
   resumed or not.
 
-> ⚠️ **An engine dropped inside a run leaves its loop claimed for good.**
-> Dropped inside `uv-run`, or inside a run of a teardown's drain, it
-> leaves the loop refused with `'loop-running` from then on, and its
-> memory is never freed. One dropped inside `uv-loop-close!` never leaves
-> the loop claimed. One dropped anywhere else in a teardown leaves it
-> unfinished: call `uv-loop-teardown!` again to finish it.
+> ⚠️ **An engine dropped inside a run leaves its loop claimed permanently.**
+> The run can be a `uv-run`, or a run that a teardown makes to drain the
+> loop. From then on, calls that run, close or tear down the loop raise
+> `&uv-invalid-argument` with reason `'loop-running`, and the loop's memory
+> is never freed. An engine dropped inside `uv-loop-close!` never leaves the
+> loop claimed. An engine dropped anywhere else in a teardown leaves the
+> teardown unfinished. Call `uv-loop-teardown!` again to finish it.
 
 ### Engines inside call-with-uv-loop
 
-Inside `call-with-uv-loop`, an engine's suspension is a way out of the
-body like any other. The loop is torn down when the engine is suspended,
-and resuming the engine then raises
+Inside `call-with-uv-loop`, the suspension of an engine leaves the body, as
+any other exit does. The loop is torn down when the engine is suspended.
+Resuming the engine then raises
 [`&uv-handle-closed`](reference.md#uv-handle-closed-condition-type).
 
-> ⚠️ **Do not drop an engine suspended inside `call-with-uv-loop`'s
-> teardown,** on the way out of its body. Nothing else can tear that loop
-> down, so its memory is never freed.
+> ⚠️ **Do not drop an engine that is suspended inside the teardown of
+> `call-with-uv-loop`,** which runs when control leaves its body. Nothing
+> else can tear that loop down, so the loop's memory is never freed.
 
 ## Read next
 
 - [loops.md](loops.md): running, stopping and tearing down a loop.
-- [threads.md](threads.md): which thread owns a loop, and waking one from
+- [threads.md](threads.md): which thread owns a loop, and waking a loop from
   another thread.
 - [errors.md](errors.md): every condition type.
