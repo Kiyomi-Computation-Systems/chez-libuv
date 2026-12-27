@@ -1,8 +1,8 @@
 # Timers
 
-A timer calls your function after a delay, once or again and again. It is
-a handle, like a TCP socket: you make it on a loop, start it, and close it
-when you are done.
+A timer calls your procedure after a delay, either once or repeatedly. A
+timer is a handle, like a TCP socket. You make the timer on a loop, start
+it, and close it when you no longer need it.
 
 ```scheme
 (import (rnrs) (libuv))
@@ -21,7 +21,7 @@ when you are done.
 (uv-loop-teardown! loop)
 ```
 
-It prints:
+The program prints:
 
 ```
 fired once
@@ -34,8 +34,8 @@ fired once
 2. **Start it** with
    [`uv-timer-start!`](reference.md#uv-timer-start-procedure).
 3. **Run the loop.** The callback runs inside
-   [`uv-run`](reference.md#uv-run-procedure) and nowhere else, so even a
-   delay of 0 does not fire until you run.
+   [`uv-run`](reference.md#uv-run-procedure) and nowhere else. Even a timer
+   with a delay of 0 does not fire until you run the loop.
 4. **Close it** with [`uv-close!`](reference.md#uv-close-procedure) when
    you no longer need it. Stopping a timer does not close it.
 
@@ -52,19 +52,20 @@ fired once
 | `timeout-ms` | milliseconds until the first fire                                  |
 | `repeat-ms`  | milliseconds between later fires, or `0` to fire once              |
 
-Mind the order: the callback comes **before** the two delays.
+Note the order: the callback comes **before** the two delays.
 
-Both delays are exact integers from 0 up to, but not including, 2^64.
-Starting a timer that is already running starts it over with the new
-callback and delays.
+Both delays are exact integers from 0 up to, but not including, 2^64. If
+you start a timer that is already running, the timer starts again with the
+new callback and delays.
 
-The callback gets the timer, so one procedure can serve many timers, and
-it can stop or close the timer it was called for.
+The callback receives the timer, so you can use one procedure for many
+timers. The callback can also stop or close the timer that it was called
+for.
 
 ## Repeating timers
 
-Give `repeat-ms` a value above 0, and the timer keeps firing until you
-stop or close it.
+Set `repeat-ms` to a value above 0, and the timer fires repeatedly until
+you stop or close it.
 
 ```scheme
 (import (rnrs) (libuv))
@@ -88,7 +89,7 @@ stop or close it.
 (uv-loop-teardown! loop)
 ```
 
-It prints:
+The program prints:
 
 ```
 20
@@ -98,23 +99,24 @@ tick 3
 closed
 ```
 
-[`uv-timer-repeat`](reference.md#uv-timer-repeat-procedure) reads the
+[`uv-timer-repeat`](reference.md#uv-timer-repeat-procedure) returns the
 repeat interval, and
 [`uv-timer-set-repeat!`](reference.md#uv-timer-set-repeat-procedure)
 changes it.
 
-`uv-run` returned on its own here: once the timer closed, the loop had
-nothing left to wait for.
+In this program `uv-run` returned without a call to stop it. When the timer
+closed, the loop had nothing left to wait for.
 
 ## Stop and again
 
-[`uv-timer-stop!`](reference.md#uv-timer-stop-procedure) disarms a timer.
-The timer stays open, and it keeps its callback.
+[`uv-timer-stop!`](reference.md#uv-timer-stop-procedure) stops a timer, so
+that it does not fire. The timer stays open, and it keeps its callback.
 
 [`uv-timer-again!`](reference.md#uv-timer-again-procedure) restarts a
-repeating timer with the callback it already has. It waits the repeat
-interval, counted from the loop's cached time
-([The cached clock](#the-cached-clock)), then repeats at that interval.
+repeating timer with the callback that the timer already has. The timer
+waits for the repeat interval, and then repeats at that interval. The wait
+is counted from the loop's cached time
+([The cached clock](#the-cached-clock)).
 
 ```scheme
 (import (rnrs) (libuv))
@@ -136,24 +138,25 @@ interval, counted from the loop's cached time
 (uv-loop-teardown! loop)
 ```
 
-It prints:
+The program prints:
 
 ```
 0
 1
 ```
 
-Two cases do nothing useful, so watch for them:
+In two cases `uv-timer-again!` does nothing useful:
 
-- **A timer that was never started** has no callback to restart.
+- **The timer was never started.** The timer has no callback to restart.
   `uv-timer-again!` raises an `&uv-errno-error` whose errno is `EINVAL`.
-- **A timer whose repeat interval is 0** is left as it is: a one-shot
-  timer that is still pending still fires once, at its first deadline.
+- **The timer's repeat interval is 0.** `uv-timer-again!` does not change
+  the timer. A one-shot timer that is still pending still fires once, at its
+  first deadline.
 
 ### An idle timeout
 
-`uv-timer-again!` is the natural way to say "fire only after things go
-quiet". Each sign of activity pushes the deadline back.
+`uv-timer-again!` is the natural way to make a timer fire only after
+activity stops. Each sign of activity moves the deadline later.
 
 ```scheme
 (import (rnrs) (libuv))
@@ -183,7 +186,7 @@ quiet". Each sign of activity pushes the deadline back.
 (uv-loop-teardown! loop)
 ```
 
-It prints:
+The program prints:
 
 ```
 idle after 5 pokes
@@ -191,26 +194,27 @@ idle after 5 pokes
 
 ## The cached clock
 
-The loop does not read the clock every time you ask. It reads it once per
-iteration and keeps the answer, which
-[`uv-now`](reference.md#uv-now-procedure) returns in milliseconds. A
-timer's delay counts from that cached time, not from the real one.
+The loop does not read the clock every time you ask for the time. The loop
+reads the clock once per iteration and keeps the result.
+[`uv-now`](reference.md#uv-now-procedure) returns that cached time in
+milliseconds. A timer's delay counts from the cached time, not from the
+real time.
 
-Usually the two are close. They drift apart when a callback holds the
-loop: it does slow work and only then arms a timer. The cached time is
-still from before the slow work, so the new timer comes due early, or at
-once.
+Usually the cached time and the real time are close. The difference grows
+when a callback holds the loop: the callback does slow work, and only then
+starts a timer. The cached time is still from before the slow work, so the
+new timer is due early, or immediately.
 
-The fix is one call. Run
-[`uv-update-time!`](reference.md#uv-update-time-procedure) before you arm
-the timer, and the cached time catches up with the clock.
+One call corrects this. Call
+[`uv-update-time!`](reference.md#uv-update-time-procedure) before you start
+the timer, and the cached time is updated from the clock.
 
-> ⚠️ After a callback that held the loop, call `uv-update-time!` before
-> starting a timer. Otherwise the timer fires early: its delay started
+> ⚠️ After a callback has held the loop, call `uv-update-time!` before you
+> start a timer. Otherwise the timer fires early, because its delay started
 > before your callback did its work.
 
-This program holds the loop for 200 ms in a callback, then arms a 100 ms
-timer, and checks whether at least 100 ms really passed:
+This program holds the loop for 200 ms in a callback, and then starts a
+100 ms timer. The program checks whether at least 100 ms really passed:
 
 ```scheme
 (import (rnrs) (libuv)
@@ -246,7 +250,7 @@ timer, and checks whether at least 100 ms really passed:
 (display (list 'with-update (>= (arm-after-busy-callback #t) 100))) (newline)
 ```
 
-It prints:
+The program prints:
 
 ```
 (without-update #f)
@@ -254,14 +258,14 @@ It prints:
 ```
 
 `uv-update-time!` runs nothing and is safe to call while the loop runs.
-Call it on the loop's own thread: from any other thread it raises
-`&uv-wrong-thread` ([threads.md](threads.md)).
+Call `uv-update-time!` on the loop's own thread. From any other thread it
+raises `&uv-wrong-thread` ([Threads](threads.md)).
 
 ## Closing a timer
 
 [`uv-close!`](reference.md#uv-close-procedure) starts the close. The loop
-finishes it on its next run, and only then is the timer's memory freed.
-In between, the timer is `closing`, and it does not fire.
+finishes the close on its next run, and only then is the timer's memory
+freed. Until then, the timer is `closing`, and it does not fire.
 
 ```scheme
 (import (rnrs) (libuv))
@@ -283,7 +287,7 @@ In between, the timer is `closing`, and it does not fire.
 (uv-loop-teardown! loop)
 ```
 
-It prints:
+The program prints:
 
 ```
 closing
@@ -293,18 +297,18 @@ handle-closed
 ```
 
 - The optional second argument to `uv-close!` is a callback of no
-  arguments. It runs once the close is done.
-- Closing twice does nothing. The first close callback is the one that
-  runs.
-- You do not need to stop a timer before closing it.
-- A verb on a closed timer raises `&uv-handle-closed` without touching
-  freed memory.
+  arguments. This callback runs when the close is finished.
+- Closing a timer twice does nothing. The first close callback is the one
+  that runs.
+- You do not need to stop a timer before you close it.
+- A procedure called on a closed timer raises `&uv-handle-closed` without
+  touching freed memory.
 - [`uv-loop-teardown!`](reference.md#uv-loop-teardown-procedure) closes any
-  timer you left open ([loops.md](loops.md)).
+  timer that you left open ([The event loop](loops.md)).
 
-## Mistakes the timer verbs refuse
+## Mistakes that raise a condition
 
-Every timer verb checks its arguments first, and raises
+Every timer procedure checks its arguments first, and raises
 `&uv-invalid-argument` with a reason symbol:
 
 | Reason                         | Cause                                             |
@@ -333,7 +337,7 @@ Every timer verb checks its arguments first, and raises
 (uv-loop-teardown! loop)
 ```
 
-It prints:
+The program prints:
 
 ```
 timeout-out-of-range
@@ -341,13 +345,13 @@ on-timeout-not-a-procedure
 not-a-uv-timer
 ```
 
-[errors.md](errors.md) covers the condition types.
+[Errors](errors.md) describes the condition types.
 
 ## Read next
 
-- [loops.md](loops.md): running the loop, and tearing it down.
-- [callbacks.md](callbacks.md): what a callback such as `on-timeout` may
-  do, and what happens when it raises.
-- [prepare.md](prepare.md): a callback on every turn of the loop rather
-  than after a delay.
-- [tcp.md](tcp.md): the other handle you will use most.
+- [The event loop](loops.md): running the loop, and tearing it down.
+- [Callbacks](callbacks.md): what a callback such as `on-timeout` may do,
+  and what happens when it raises.
+- [Prepare handles](prepare.md): a callback on every iteration of the loop,
+  not after a delay.
+- [TCP and streams](tcp.md): the other handle that you will use most.
