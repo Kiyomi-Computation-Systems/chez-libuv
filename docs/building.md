@@ -373,8 +373,9 @@ never builds anything as root.
 ### How the tests are held
 
 Every assertion in these suites has been seen to fail. When a mutation breaks
-the decision that an assertion guards, that assertion fails *by name*. Where nothing could detect a mutation, the gap is written down and not
-left unmentioned. [CONTRIBUTING.md](../CONTRIBUTING.md) describes the
+the decision that an assertion guards, that assertion fails *by name*. Where
+nothing could detect a mutation, the gap is written down and not left
+unmentioned. [CONTRIBUTING.md](../CONTRIBUTING.md) describes the
 discipline.
 
 ## On a machine with Guix
