@@ -78,7 +78,7 @@ watcher.
 ## One shot
 
 A one-shot watcher fires once and then stops itself. The first start
-procedure that you use sets a watcher's mode **for its whole life**. After a
+procedure that succeeds sets a watcher's mode **for its whole life**. After a
 one-shot start, `uv-signal-start!` raises `&uv-invalid-argument`. After an
 `uv-signal-start!`, `uv-signal-start-oneshot!` raises it. To change the mode,
 close the watcher and make a new one.
