@@ -192,7 +192,7 @@ again on the next iteration that you run.
 
 - [`uv-close!`](reference.md#uv-close-procedure) stops the handle and
   closes it. The callback may close its own handle.
-- A procedure called on a closing or closed handle raises
+- A prepare procedure called on a closing or closed handle raises
   `&uv-handle-closed`.
 - [`uv-loop-teardown!`](reference.md#uv-loop-teardown-procedure) and
   [`call-with-uv-loop`](reference.md#call-with-uv-loop-procedure) close
