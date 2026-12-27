@@ -233,7 +233,7 @@ The program prints:
 - A DNS lookup that is already running cannot be stopped. The teardown
   waits for the lookup, up to the system resolver's own timeout
   ([dns.md](dns.md)).
-- The teardown runs the loop at most 1,024 times. If the loop still has
+- The teardown runs the loop at most 1,025 times. If the loop still has
   work after that, the loop stays open, and the teardown raises an
   [`&uv-error`](reference.md#uv-error-condition-type) whose message states
   this.

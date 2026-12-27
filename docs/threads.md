@@ -105,7 +105,7 @@ The condition has three fields:
 `expected` and `actual` always differ.
 
 The check covers every procedure that acts on an open handle except
-`uv-close!`, every procedure that makes something on a loop (the handle
+`uv-close!` and `uv-async-send!`, every procedure that makes something on a loop (the handle
 constructors, `uv-accept!`, `uv-spawn!`, `uv-getaddrinfo!` and
 `uv-getnameinfo!`), `uv-cancel!` and `uv-update-time!`. The other procedures are not checked:
 
@@ -118,8 +118,8 @@ These unchecked procedures still belong to the loop's thread. (`uv-run` and
 `uv-loop-teardown!` are not checked either. When another thread calls one of
 them, that thread becomes the loop's owner.)
 
-> ⚠️ **Call unchecked procedures only from the loop's thread.** Nothing stops
-> `uv-close!` or `uv-stop!` from running on another thread. There, they race
+> ⚠️ **Call these unchecked procedures only from the loop's thread.** Nothing
+> stops `uv-close!` or `uv-stop!` from running on another thread. There, they race
 > with the loop's own thread on structures that have no lock. To stop or
 > close something from another thread, wake the loop instead
 > ([below](#wake-a-loop-from-another-thread)).
@@ -190,7 +190,8 @@ With an async handle, another thread asks the loop's thread to do something.
 - [`make-uv-async`](reference.md#make-uv-async-procedure) `(loop on-wake)`
   makes an async handle. Call it on the loop's thread.
 - [`uv-async-send!`](reference.md#uv-async-send-procedure) `(async)` wakes
-  the loop. It is the one procedure that you may call from **any** thread.
+  the loop. You may call it from **any** thread. No other procedure that
+  acts on a handle allows this.
 - When the loop wakes, it calls `on-wake` on the loop's thread, with the
   async handle.
 

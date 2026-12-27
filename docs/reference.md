@@ -12,7 +12,7 @@ call it, and which libraries export it.
 |---|---|
 | `(libuv)` | Everything below. |
 | `(libuv loop)` | Loops: construction, running, closing and teardown. |
-| `(libuv handle)` | Handle predicates, state, buffer sizes and `uv-close!`. |
+| `(libuv handle)` | Handle predicates, state, the owning loop, buffer sizes, `uv-fileno` and `uv-close!`. |
 | `(libuv timer)` | Timers. |
 | `(libuv prepare)` | Prepare handles. |
 | `(libuv tcp)` | TCP handles, plus the stream procedures. |
@@ -42,7 +42,7 @@ and the `&uv-invalid-argument` reasons that you are most likely to meet. Use
 these lines as a guide, not as a contract. The source names every reason, and
 [Errors](errors.md) explains how to catch the conditions by type.
 
-The thread check does not cover `uv-close!`, or the loop procedures `uv-stop!`, `uv-loop-close!`, `uv-now`, `uv-loop-alive?`, `uv-loop-open?`, `uv-loop-live-handles` and `uv-loop-deferred-errors`. You must still call these procedures only on the loop's thread. The thread check does not cover `uv-run` and `uv-loop-teardown!` either. When another thread calls one of them, that thread becomes the loop's owner. Of the procedures that act on a loop or an open handle, you may call only `uv-async-send!` from any thread.
+The thread check does not cover `uv-close!`, or the loop procedures `uv-stop!`, `uv-loop-close!`, `uv-now`, `uv-loop-alive?`, `uv-loop-open?`, `uv-loop-live-handles` and `uv-loop-deferred-errors`. You must still call these procedures only on the loop's thread. The thread check does not cover `uv-run` and `uv-loop-teardown!` either. When another thread calls one of them, that thread becomes the loop's owner. Apart from those two, `uv-async-send!` is the only procedure that acts on a loop or an open handle that you may call from a thread that does not own the loop. The queries `uv-handle-state`, `uv-handle-loop`, `uv-handle-open?` and `uv-handle-closing?` only read the handle's record, and they do not check the thread.
 
 See [Errors](errors.md) for the condition family and
 [Threads](threads.md) for the thread rules.
@@ -168,7 +168,7 @@ Closes a loop that has no open handles. Closing a closed loop does nothing. If a
 Cancels pending requests, closes every handle, runs the loop until the closes finish, then closes the loop. When the teardown is done, `uv-loop-teardown!` raises the first callback error, if there is one.
 
 **Available from:** `(libuv)`, `(libuv loop)`\
-**Raises:** `&uv-invalid-argument` with reason `'loop-running`, `&uv-errno-error` with errno `'EBUSY` if libuv cannot close the loop, `&uv-error` if the loop still has work after 1024 drain runs, `&uv-callback-error`, `&uv-stack-exhausted`\
+**Raises:** `&uv-invalid-argument` with reason `'loop-running`, `&uv-errno-error` with errno `'EBUSY` if libuv cannot close the loop, `&uv-error` if the loop still has work after 1025 drain runs, `&uv-callback-error`, `&uv-stack-exhausted`\
 **Details:** [The event loop](loops.md)
 
 ### `call-with-uv-loop` (procedure)
@@ -508,7 +508,7 @@ Returns the remote end's address and port.
 
 `(uv-listen! tcp backlog on-connection) -> unspecified`
 
-Starts listening. `backlog` is an exact integer from 0 up to, but not including, 2^31. `on-connection` is called with `#f`, or with a condition if the connection failed. You then call `uv-accept!`.
+Starts listening. `backlog` is an exact integer from 0 up to, but not including, 2^31. `on-connection` is called with `#f` when a connection is waiting, or with a condition when listening failed. When the argument is `#f`, call `uv-accept!`.
 
 **Available from:** `(libuv)`, `(libuv tcp)`\
 **Raises:** `&uv-invalid-argument` with reason `'backlog-out-of-range`, `'on-connection-not-a-procedure` or `'not-a-uv-tcp`, `&uv-handle-closed`, `&uv-wrong-thread`, `&uv-errno-error`\
@@ -701,7 +701,7 @@ Makes a signal watcher on the loop. It is idle until you start it.
 
 `(uv-signal-start! signal name on-signal) -> unspecified`
 
-Watches the signal `name` until you stop or close the watcher. `on-signal` is called with the signal's symbol. The first start sets the watcher to continuous mode permanently.
+Watches the signal `name` until you stop or close the watcher. `on-signal` is called with the signal's symbol. The first successful start sets the watcher to continuous mode permanently.
 
 **Available from:** `(libuv)`, `(libuv signal)`\
 **Raises:** `&uv-invalid-argument` with reason `'signal-unknown`, `'signal-unwatchable`, `'signal-mode-fixed`, `'not-a-uv-signal` or `'on-signal-not-a-procedure`, `&uv-handle-closed`, `&uv-wrong-thread`, `&uv-errno-error`\
@@ -711,7 +711,7 @@ Watches the signal `name` until you stop or close the watcher. `on-signal` is ca
 
 `(uv-signal-start-oneshot! signal name on-signal) -> unspecified`
 
-Watches for one delivery of the signal `name`, then stops the watcher. The first start sets the watcher to one-shot mode permanently.
+Watches for one delivery of the signal `name`, then stops the watcher. The first successful start sets the watcher to one-shot mode permanently.
 
 **Available from:** `(libuv)`, `(libuv signal)`\
 **Raises:** `&uv-invalid-argument` with reason `'signal-unknown`, `'signal-unwatchable`, `'signal-mode-fixed`, `'not-a-uv-signal` or `'on-signal-not-a-procedure`, `&uv-handle-closed`, `&uv-wrong-thread`, `&uv-errno-error`\
@@ -968,7 +968,7 @@ Returns the `message` field.
 
 ### `&uv-handle-closed` (condition type)
 
-A subtype of `&uv-error`. An operation used a handle or loop that is already closed. `kind` is a symbol that names what was used.
+A subtype of `&uv-error`. An operation used a handle that is closing or closed, or a loop that is closed. `kind` is a symbol that names what was used.
 
 **Available from:** `(libuv)`\
 **Details:** [Errors](errors.md)
@@ -1002,7 +1002,7 @@ Returns the `kind` field.
 
 ### `&uv-shim-unavailable` (condition type)
 
-A subtype of `&uv-error`. The native shim could not be found or loaded. `path` is where the binding looked.
+A subtype of `&uv-error`. The native shim could not be found or loaded, lacks an entry that the binding needs, or has a buffer layout that does not match. `path` is where the binding looked.
 
 **Available from:** `(libuv)`\
 **Details:** [Errors](errors.md)
@@ -1138,7 +1138,7 @@ Returns the `name` field.
 
 ### `&uv-invalid-argument` (condition type)
 
-A subtype of `&uv-error`. The caller made an error, and the call raised this condition before anything was allocated. `who` is the procedure, and `reason` is a symbol that names what was wrong.
+A subtype of `&uv-error`. The caller made an error, and the call that raised this condition left nothing allocated. The one exception is the reason `'spawn-failure-state-unclassifiable` from `uv-spawn!`, which is raised after the spawn has run ([Processes and pipes](processes.md)). `who` is the procedure, and `reason` is a symbol that names what was wrong.
 
 **Available from:** `(libuv)`\
 **Details:** [Errors](errors.md)
