@@ -64,7 +64,7 @@ thing to wait for, so the run ends when the timer closes.
 - **Callbacks run only inside `uv-run`.** No callback runs on another thread
   or at an unexpected moment.
 - **You close what you open.** A handle stays open until you close it. No
-  finalizer closes a handle for you, so your code shows the whole lifetime of
+  finalizer closes or frees anything for you, so your code shows the whole lifetime of
   each handle.
 - **Bytes are copied at the boundary.** A read delivers a new bytevector, and
   a write copies your bytes before libuv receives them. C never keeps a
