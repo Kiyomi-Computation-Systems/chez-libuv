@@ -88,8 +88,8 @@ them from a thread that does not own the loop, they raise
 [`&uv-wrong-thread`](reference.md#uv-wrong-thread-condition-type) and
 change nothing. These procedures are checked:
 
-- every procedure on an open handle (writes, reads, timer starts and the
-  rest), except `uv-close!` and `uv-async-send!`
+- every procedure that acts on an open handle (writes, reads, timer starts
+  and so on), except `uv-close!` and `uv-async-send!`
 - every procedure that makes something on a loop: the handle constructors,
   `uv-accept!`, `uv-spawn!`, `uv-getaddrinfo!` and `uv-getnameinfo!`
 - `uv-cancel!` and `uv-update-time!`
@@ -104,10 +104,10 @@ The condition has three fields:
 
 `expected` and `actual` always differ.
 
-The check covers every procedure on an open handle except `uv-close!`, every
-procedure that makes something on a loop (the handle constructors,
-`uv-accept!`, `uv-spawn!`, `uv-getaddrinfo!` and `uv-getnameinfo!`),
-`uv-cancel!` and `uv-update-time!`. The other procedures are not checked:
+The check covers every procedure that acts on an open handle except
+`uv-close!`, every procedure that makes something on a loop (the handle
+constructors, `uv-accept!`, `uv-spawn!`, `uv-getaddrinfo!` and
+`uv-getnameinfo!`), `uv-cancel!` and `uv-update-time!`. The other procedures are not checked:
 
 - `uv-close!`
 - the loop procedures `uv-stop!`, `uv-loop-close!`, `uv-now`,
@@ -346,8 +346,8 @@ These are the measured costs:
 
 Two procedures copy the whole table, with every loop's entries, while they
 hold the lock: `uv-loop-teardown!` and `uv-loop-live-handles`. Every exit
-from `call-with-uv-loop` therefore copies the table too. One copy took about
-0.7 ms at 100,000 entries, and 13 ms at 1,000,000, on macOS arm64. Every
+from `call-with-uv-loop` therefore copies the table too. One such call took
+about 0.7 ms at 100,000 entries, and 13 ms at 1,000,000, on macOS arm64. Every
 other loop's thread waits for the copy to finish at its next constructor,
 callback or close.
 
